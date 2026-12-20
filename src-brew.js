@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 const lathe = (pts, mat, seg = 36) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
 
-export function makeBrew() {
+export function makeBrew(ICON, WORD) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x2d3338, roughness: .35, metalness: .6 });
   const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: .6 });
   const ceramic = new THREE.MeshStandardMaterial({ color: 0x9fd3ee, roughness: .35, side: THREE.DoubleSide });
@@ -38,10 +38,37 @@ export function makeBrew() {
   const bed = new THREE.Mesh(new THREE.CircleGeometry(.055, 24), groundsM); bed.rotation.x = -Math.PI / 2; bed.position.y = .06; dripper.add(bed); dripper.userData.bed = bed;
   dripper.position.y = .205; server.add(dripper); server.userData.dripper = dripper;
 
+  // Crop Lap coffee bag (sky blue, wordmark + icon on the front); origin = bottom center, mouth on top
+  const bag = new THREE.Group();
+  const bc = document.createElement('canvas'); bc.width = 256; bc.height = 384; const bx = bc.getContext('2d');
+  bx.fillStyle = '#7cbad0'; bx.fillRect(0, 0, 256, 384); bx.fillStyle = 'rgba(255,255,255,.35)'; bx.fillRect(0, 40, 256, 4);
+  const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace; btex.anisotropy = 4;
+  const drawB = (svg, x, y, w, h) => { const im = new Image(); im.onload = () => { bx.drawImage(im, x, y, w, h); btex.needsUpdate = true; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
+  if (WORD) drawB(WORD, 38, 150, 180, 52); if (ICON) drawB(ICON, 78, 250, 100, 90);
+  const bagM = new THREE.MeshStandardMaterial({ color: 0x7cbad0, roughness: .55 }), front = new THREE.MeshStandardMaterial({ map: btex, roughness: .55 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(.17, .26, .07), [bagM, bagM, bagM, bagM, front, bagM]); body.position.y = .13; bag.add(body);
+  const seal = new THREE.Mesh(new THREE.BoxGeometry(.172, .02, .02), bagM); seal.position.y = .265; bag.add(seal);
+  bag.userData.mouth = new THREE.Vector3(0, .27, 0); bag.userData.grip = new THREE.Vector3(.02, .07, .0);
+  // tear-off top strip (opens) and the beans
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(.172, .03, .072), bagM); strip.position.y = .285; bag.add(strip); bag.userData.strip = strip;
+  const beanM = new THREE.MeshStandardMaterial({ color: 0x4a2a17, roughness: .5 });
+  const beanG = new THREE.SphereGeometry(.012, 8, 6); beanG.scale(1, .72, .62);
+  const beans = new THREE.InstancedMesh(beanG, beanM, 18); beans.count = 18;
+  // aroma swirl + sparkles
+  const ac = document.createElement('canvas'); ac.width = ac.height = 64; const ag = ac.getContext('2d');
+  const rg = ag.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, 'rgba(255,246,230,.95)'); rg.addColorStop(.45, 'rgba(240,214,182,.55)'); rg.addColorStop(1, 'rgba(240,214,182,0)'); ag.fillStyle = rg; ag.fillRect(0, 0, 64, 64);
+  const aTex = new THREE.CanvasTexture(ac);
+  const aroma = [0, 1, 2, 3, 4, 5].map(() => new THREE.Sprite(new THREE.SpriteMaterial({ map: aTex, transparent: true, depthWrite: false, depthTest: false })));
+  const sc2 = document.createElement('canvas'); sc2.width = sc2.height = 64; const sg = sc2.getContext('2d'); sg.fillStyle = '#f2b632'; sg.beginPath();
+  for (let i = 0; i < 8; i++) { const r = i % 2 ? 9 : 30, a = i * Math.PI / 4; sg.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); } sg.fill();
+  const spTex = new THREE.CanvasTexture(sc2);
+  const sparks = [0, 1, 2].map(() => new THREE.Sprite(new THREE.SpriteMaterial({ map: spTex, transparent: true, depthWrite: false, depthTest: false })));
+  const gstream = new THREE.Mesh(new THREE.CylinderGeometry(.007, .004, 1, 8, 1, true), groundsM);
   const stream = new THREE.Mesh(new THREE.CylinderGeometry(.005, .005, 1, 8, 1, true), waterM);
   const drip = new THREE.Mesh(new THREE.SphereGeometry(.007, 8, 6), coffeeM);
-  const g = new THREE.Group(); g.add(kettle, server, stream, drip);
-  g.userData = { kettle, server, dripper, stream, drip, waterM, streamC, bed };
+  aroma.concat(sparks).forEach(s => s.renderOrder = 10);
+  const g = new THREE.Group(); g.add(kettle, server, stream, drip, bag, gstream, beans, ...aroma, ...sparks);
+  g.userData = { kettle, server, dripper, stream, drip, waterM, streamC, bed, bag, gstream, beans, aroma, sparks };
   return g;
 }
 
@@ -50,4 +77,19 @@ const _u = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
 export function between(m, a, b, r = 1) {
   _d.subVectors(b, a); const L = _d.length(); m.position.copy(a).addScaledVector(_d, .5);
   m.quaternion.setFromUnitVectors(_u, _d.normalize()); m.scale.set(r, L, r);
+}
+
+// simple wooden chair with a Crop Lap sky-blue cushion; origin = floor under the seat centre
+export function makeChair(seatH) {
+  const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a42, roughness: .55 });
+  const cush = new THREE.MeshStandardMaterial({ color: 0xa9cbea, roughness: .8 });
+  const g = new THREE.Group(), box = (w, h, d, x, y, z, m = wood) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
+  const W = .95, D = .62, T = .07;
+  box(W, T, D, 0, seatH - T / 2, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(.07, seatH - T, .07, sx * (W / 2 - .04), (seatH - T) / 2, sz * (D / 2 - .04));
+  for (const sx of [-1, 1]) box(.07, 1.05, .07, sx * (W / 2 - .05), seatH + .52, -D / 2 + .05);
+  box(W + .04, .16, .06, 0, seatH + 1.0, -D / 2 + .05); box(W - .1, .08, .05, 0, seatH + .7, -D / 2 + .05); box(W - .1, .08, .05, 0, seatH + .42, -D / 2 + .05);
+  const c = box(W - .06, .05, D - .06, 0, seatH + .025, .01, cush); c.scale.set(1, 1, 1);
+  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  return g;
 }

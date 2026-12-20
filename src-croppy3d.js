@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import ICON from '../icon.min.svg';
 import WORD from '../word.min.svg';
-import { makeBrew, between } from './brew.js';
+import { makeChair, makeBrew, between } from './brew.js';
 
 const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -73,7 +73,7 @@ function makeCup() {
 
 // Actions: dur in seconds; f(t) returns layer weights/params
 const ACTIONS = {
-  jump: { dur: .8 }, hang: { dur: 1.3 }, brew: { dur: 11 }, wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
+  jump: { dur: .8 }, hang: { dur: 1.3 }, brew: { dur: 17 }, chill: { dur: 13 }, wave: { dur: 2.6 }, coffee: { dur: 7 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
 };
 
 export async function mount(el, opt = {}) {
@@ -119,7 +119,7 @@ export async function mount(el, opt = {}) {
   sh.rotation.x = -Math.PI / 2; sh.position.y = -1.0; scene.add(sh);
 
   const cup = makeCup(); cup.visible = false; scene.add(cup);
-  let brewP = null, brewX = 0; const SK = 1.9, SS = 2.3;
+  let brewP = null, brewX = 0, chairP = null, chX0 = 0, chS = 0, seatH = .5; const SK = 1.9, SS = 2.3;
 
   // animation clips
   const mixer = new THREE.AnimationMixer(model);
@@ -144,15 +144,36 @@ export async function mount(el, opt = {}) {
       if (actT >= 1) { if (act === 'walk' || act === 'jump' || act === 'hang') posX = toX; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
     } else if (!opt.manual && time > idleNext) { if (opt.idle === false) { idleNext = time + 8 + Math.random() * 6; play(['nod', 'look', 'wave', 'coffee'][Math.floor(Math.random() * 4)]); } else pickIdle(); }
 
+    // chill = bring a chair from the left, sit and sip slowly
+    let cupE = -1, cupSip = 0, chSit = -1, chWalk = 0, chX = 0, chFace = 0, chGrab = 0, chRel = 0;
+    if (a === 'chill') { const T = t * 13, S = chS;
+      if (!chairP) { scene.add(chairP = makeChair(seatH)); }
+      const w1 = ease(cl((T - .2) / 1.2)), dr = ease(cl((T - 1.9) / 1.7)), st = ease(cl((T - 3.7) / .9));
+      chX = S - .65 * w1 + 1.35 * dr - .7 * st;
+      const cx = chX0 + 1.35 * dr, rot = 1 - ease(cl((T - 3.7) / .8)); chairP.position.set(cx, -1, -.22 * (1 - rot)); chairP.rotation.y = -Math.PI / 2 * rot; chairP.rotation.z = Math.sin(T * 9) * .02 * (T > 1.9 && T < 3.6 ? 1 : 0);
+      chairP.scale.setScalar(ease(cl(T / .4)) * (1 - ease(cl((T - 12.3) / .6)))); chairP.visible = true;
+      chWalk = (T > .3 && T < 1.35) || (T > 2 && T < 3.5) || (T > 3.8 && T < 4.5) ? 1 : 0;
+      aWalk.timeScale = (T > 1.9 && T < 3.6 ? -1 : 1) * Math.abs(aWalk.timeScale);
+      chFace = T < 3.7 ? -1.2 : -1.2 * (1 - ease(cl((T - 3.7) / .8)));
+      chGrab = cl((T - 1.4) / .4) * (1 - cl((T - 3.6) / .3));
+      chSit = T > 4.6 && T < 11.7 ? 1 : 0;
+      chRel = cl((T - 5) / .8) * (1 - cl((T - 11.2) / .5));
+      cupE = ease(cl((T - 5.4) / .6)) * (1 - ease(cl((T - 10.8) / .6)));
+      cupSip = Math.max(bell((T - 6.4) / 1.6), bell((T - 8.7) / 1.6));
+    } else if (chairP) { chairP.visible = false; aWalk.timeScale = Math.abs(aWalk.timeScale); }
     // walk clip weight
-    const wantWalk = a === 'walk' && t * walkDur > wPre * .75 && t * walkDur < walkDur - wPost * .9 ? 1 : 0;
+    const wantWalk = (a === 'walk' && t * walkDur > wPre * .75 && t * walkDur < walkDur - wPost * .9) || chWalk ? 1 : 0;
     walkW += (wantWalk - walkW) * Math.min(1, dt * 6);
     aWalk.setEffectiveWeight(walkW);
     for (const [o, q, p] of rest) { o.quaternion.copy(q); o.position.copy(p); }
     mixer.update(dt);
 
     // root transforms
-    let y = 0, sq = 0, rx = 0, ry = 0, rz = 0;
+    let y = 0, sq = 0, rx = 0, ry = 0, rz = 0, ce = 0;
+    // coffee = drink (first 6.2s) + energized reaction: happy bounces, fist pumps, then a proud pose
+    let joy = 0; if (a === 'coffee') { const T = t * 7; ce = cl((T - 3) / 4); t = cl(T / 3); joy = T > 1.45 && T < 3.1 ? cl((T - 1.45) / 1.65) : 0;
+      if (joy > 0) { y = Math.abs(Math.sin(joy * Math.PI * 3)) * .08 * (1 - joy * .5); sq = -Math.max(0, Math.cos(joy * Math.PI * 6)) * .035; }
+      if (ce > 0) { const b = cl(ce / .62); y = Math.abs(Math.sin(b * Math.PI * 3)) * .13 * (1 - b * .4) * (ce < .62 ? 1 : 0); sq = ce < .62 ? -Math.max(0, Math.cos(b * Math.PI * 6)) * .05 : -bell(cl((ce - .62) / .12)) * .06; } }
     if (a === 'hop') {
       if (t < .2) sq = -bell(t / .2 / 2) * .1;
       else if (t < .74) { const u = (t - .2) / .54; y = 4 * u * (1 - u) * .3; sq = u < .5 ? .06 * (1 - u * 2) : 0; }
@@ -172,6 +193,7 @@ export async function mount(el, opt = {}) {
     }
     else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
     if (a === 'walk') { const T = t * walkDur, u = cl((T - wPre) / (walkDur - wPre - wPost)), sm = (wPre && wPost) ? u * u * (3 - 2 * u) * .25 + u * .75 : u; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((wPost === 0 || T < walkDur - wPost - .05 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
+    else if (a === 'chill') { root.position.x = chX; face += (chFace - face) * Math.min(1, dt * 8); }
     else if (a === 'brew') { root.position.x = posX; face += ((t < .87 ? -.5 : 0) - face) * Math.min(1, dt * 4); }
     else if (a === 'hang') { const dir = Math.sign(toX - fromX); face += (dir * (t > .15 && t < .75 ? .6 : 1.2) - face) * Math.min(1, dt * 9); }
     else if (a === 'jump') { const u = cl((t - .2) / .6); root.position.x = fromX + (toX - fromX) * (u * u * (3 - 2 * u)); const dir = Math.sign(toX - fromX); face += ((t < .85 ? dir * .55 : 0) - face) * Math.min(1, dt * 9); }
@@ -179,7 +201,7 @@ export async function mount(el, opt = {}) {
     sh.position.x = root.position.x;
     if (!dragging) { yawV *= .92; yaw += yawV; yaw *= .965; }
     pivot.scale.set(1 - sq * .6, 1 + sq, 1 - sq * .6);
-    sitW += ((sitting ? 1 : 0) - sitW) * Math.min(1, dt * 4);
+    sitW += ((chSit >= 0 ? chSit : sitting ? 1 : 0) - sitW) * Math.min(1, dt * 4);
     pivot.position.y = y - .4 * sitW;
     pivot.rotation.set(rx, yaw + face + ry, rz);
     sh.scale.setScalar(1 - y * .9); sh.material.opacity = (1 - y * 1.2) * (1 - sitW);
@@ -191,7 +213,7 @@ export async function mount(el, opt = {}) {
       turnWorld(bone.rArm, FWD, (-.06 + Math.sin(time * 2.2 + .5) * .05) * iw); turnWorld(bone.lArm, FWD, (.06 - Math.sin(time * 2.2 + .5) * .05) * iw); }
     if (!act && !hasPtr) lookT.set(Math.sin(time * .5) * .45, Math.sin(time * .37) * .15);
     look.lerp(lookT, Math.min(1, dt * 5));
-    const lookW = a === 'spin' || a === 'coffee' || a === 'brew' ? .2 : 1;
+    const lookW = a === 'spin' || a === 'coffee' || a === 'brew' || a === 'chill' ? .2 : 1;
     turnWorld(bone.neck, UP, look.x * .35 * lookW); turnWorld(bone.head, UP, look.x * .3 * lookW);
     turnWorld(bone.head, RIGHT, look.y * .25 * lookW);
 
@@ -200,7 +222,7 @@ export async function mount(el, opt = {}) {
         arm.updateWorldMatrix(true, false); const sp = V().setFromMatrixPosition(arm.matrixWorld); const d = pointP.clone().sub(sp); d.y = Math.max(d.y, -.15 * d.length()); d.z += .35; d.normalize();
         aim(arm, fore, d, pointW); fore.updateWorldMatrix(true, false); aim(fore, hand, d, pointW);
         turnWorld(bone.neck, UP, (pointL ? .35 : -.35) * pointW); } }
-    if (sitW > .01) { const sw = Math.sin(time * 2.4) * .12;
+    if (sitW > .01) { const sw = Math.sin(time * (a === 'chill' ? .9 : 2.4)) * (a === 'chill' ? .07 : .12);
       aim(bone.lUp, bone.lLeg, V(.12, -.12, 1), sitW); aim(bone.rUp, bone.rLeg, V(-.12, -.12, 1), sitW);
       bone.lLeg.updateWorldMatrix(true, false); bone.rLeg.updateWorldMatrix(true, false);
       aim(bone.lLeg, bone.lFoot, V(0, -1, .25 + sw), sitW); aim(bone.rLeg, bone.rFoot, V(0, -1, .25 - sw), sitW); }
@@ -220,30 +242,40 @@ export async function mount(el, opt = {}) {
       aim(oa, OF, V(-dir * .35, .5, .5), Math.sin(cl((t - .2) / .55) * Math.PI) * .2);
       const sw = Math.sin(cl((t - .25) / .47) * Math.PI);
       aim(bone.lUp, bone.lLeg, V(dir * 1.1 * sw, -1 + 1.05 * sw, .25), sw * .9); aim(bone.rUp, bone.rLeg, V(dir * 1.1 * sw, -1 + .95 * sw, .45), sw * .9); }
+    if (a === 'coffee' && ce > 0) { const e = cl(ce / .08) * (1 - ease(cl((ce - .9) / .1))), pump = ce < .62 ? 1 : 0, s = Math.sin(ce * Math.PI * 12);
+      if (pump) { aim(bone.rArm, bone.rFore, V(-.35, .85 + .15 * s, .25), e); aim(bone.lArm, bone.lFore, V(.35, .85 - .15 * s, .25), e); bone.rFore.updateWorldMatrix(true, false); bone.lFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(-.1, 1, .2), e); aim(bone.lFore, bone.lHand, V(.1, 1, .2), e); turnWorld(bone.head, RIGHT, -.15 * e); }
+      else { const h = ease(cl((ce - .62) / .1)) * e; aim(bone.rArm, bone.rFore, V(-.75, -.5, -.05), h); aim(bone.lArm, bone.lFore, V(.75, -.5, -.05), h); bone.rFore.updateWorldMatrix(true, false); bone.lFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(.6, -.3, .3), h); aim(bone.lFore, bone.lHand, V(-.6, -.3, .3), h); turnWorld(bone.spine2, RIGHT, -.08 * h); turnWorld(bone.head, RIGHT, (-.12 + Math.sin(ce * 30) * .04) * h); turnWorld(bone.neck, UP, .2 * h); }
+    }
     if (a === 'jump') { const e = bell((t - .15) / .7) * .8; aim(bone.rArm, bone.rFore, V(-.6, .7, .3), e); aim(bone.lArm, bone.lFore, V(.6, .7, .3), e); }
     if (a === 'hop') { const e = bell(t) * .85; aim(bone.rArm, bone.rFore, V(-.55, .75, .3), e); aim(bone.lArm, bone.lFore, V(.55, .75, .3), e); }
     if (a === 'dance') { const e = env(t, .12, .12) * .8, s = Math.sin(t * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.6, .55 + .35 * s, .3), e); aim(bone.lArm, bone.lFore, V(.6, .55 - .35 * s, .3), e); }
 
+    if (a === 'coffee' && joy > 0) { const e = cl(joy / .12), s2 = Math.sin(joy * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.35, .85 + .15 * s2, .25), e); bone.rFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(-.1, 1, .2), e); turnWorld(bone.head, RIGHT, -.18 * e); turnWorld(bone.spine2, FWD, Math.sin(joy * Math.PI * 8) * .06 * e); }
+    if (a === 'chill' && chGrab > 0) { const cp = chairP.position, top = cp.y + seatH + .5;
+      turnWorld(bone.spine2, RIGHT, .22 * chGrab); turnWorld(bone.spine, RIGHT, .1 * chGrab);
+      reach(bone.rArm, bone.rFore, bone.rHand, V(cp.x + .3, cp.y + seatH + .72, cp.z - .38), chGrab); reach(bone.lArm, bone.lFore, bone.lHand, V(cp.x + .3, cp.y + seatH + .72, cp.z + .38), chGrab); }
+    if (a === 'chill' && chRel > 0) { turnWorld(bone.spine2, RIGHT, -.1 * chRel); turnWorld(bone.head, FWD, Math.sin(time * .7) * .1 * chRel); turnWorld(bone.neck, UP, -.12 * chRel);
+      aim(bone.rArm, bone.rFore, V(-.3, -.75, .55), chRel * .8); bone.rFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(-.05, -.3, 1), chRel * .8); }
     // coffee: bring cup in (left hand), sip twice, happy wiggle, put away
-    cup.visible = a === 'coffee' || (a === 'brew' && t > .5);
+    cup.visible = (a === 'coffee' && ce === 0) || (a === 'chill' && cupE > .02) || (a === 'brew' && t > .5);
     if (brewP) brewP.visible = a === 'brew';
     if (a === 'brew') brewStep(t);
-    if (a === 'coffee') {
-      const e = lastAct === 'brew' && t < .5 ? Math.min(1, env(t, .1, .1) + 1 - cl(t / .1)) : env(t, .1, .1);
-      const sip = Math.max(bell((t - .28) / .2), bell((t - .56) / .2)); // two sips
+    if (a === 'coffee' || (a === 'chill' && cupE > .02)) { const ch = a === 'chill';
+      const e = ch ? cupE : lastAct === 'brew' && t < .5 ? Math.min(1, env(t, .1, .1) + 1 - cl(t / .1)) : env(t, .1, .1);
+      const sip = ch ? cupSip : bell((t - .3) / .3); // one sip, then the joy kicks in right away
       aim(bone.lArm, bone.lFore, V(.25 - sip * .1, -.15 + sip * .4, .95), e);
       bone.lFore.updateWorldMatrix(true, false);
       aim(bone.lFore, bone.lHand, V(-.65 - sip * .15, .3 + sip * .25, .65), e);
       turnWorld(bone.head, RIGHT, (.1 * sip - .05) * e); turnWorld(bone.neck, UP, .18 * e);
       turnWorld(bone.spine2, RIGHT, .08 * sip * e);
-      if (t > .78) { const h = bell((t - .78) / .2); turnWorld(bone.head, FWD, Math.sin(t * 60) * .08 * h); }
+      if (!ch && t > .45 && t < .62) { const h = bell((t - .45) / .17); turnWorld(bone.head, FWD, Math.sin(t * 90) * .1 * h); }
       bone.lHand.updateWorldMatrix(true, false);
       const hp = V().setFromMatrixPosition(bone.lHand.matrixWorld);
       const mid = B('LeftHandMiddle1'), m2 = B('LeftHandMiddle2'); m2.updateWorldMatrix(true, false);
       const mp = V().setFromMatrixPosition(m2.matrixWorld);
       const g = hp.clone().lerp(mp, .55); // palm/finger grip point
       const fy = yaw + face, tilt = sip * .75;
-      const cs = (opt.cupScale || 1.5) * k * (lastAct === 'brew' ? 1 : 0.3 + .7 * ease(cl(t / .08))) * (1 - ease(cl((t - .92) / .08)) * .7);
+      const cs = ch ? (opt.cupScale || 1.5) * k * (.3 + .7 * cupE) : (opt.cupScale || 1.5) * k * (lastAct === 'brew' ? 1 : 0.3 + .7 * ease(cl(t / .08))) * (1 - ease(cl((t - .92) / .08)) * .7);
       const n = V(-.55, 0, .83).applyAxisAngle(UP, fy).normalize(); // from palm into the cup (inward + forward)
       cup.quaternion.setFromEuler(new THREE.Euler(-tilt * .7, fy * .3 - .35 * (1 - sip), tilt * .4));
       const axisUp = UP.clone().applyQuaternion(cup.quaternion);
@@ -256,16 +288,17 @@ export async function mount(el, opt = {}) {
   const gripM = [B('LeftHandMiddle2'), B('RightHandMiddle2')];
   function grip(side) { const h = side ? bone.rHand : bone.lHand, m = gripM[side ? 1 : 0]; h.updateWorldMatrix(true, false); m.updateWorldMatrix(true, false); return V().setFromMatrixPosition(h.matrixWorld).lerp(V().setFromMatrixPosition(m.matrixWorld), .55); }
   function reach(A, F, Hd, target, w) { A.updateWorldMatrix(true, false); aim(A, F, target.clone().sub(V().setFromMatrixPosition(A.matrixWorld)), w); F.updateWorldMatrix(true, false); aim(F, Hd, target.clone().sub(V().setFromMatrixPosition(F.matrixWorld)), w); }
-  function brewStep(t) {
-    if (!brewP) { brewP = makeBrew(); scene.add(brewP); }
+  function brewStep(tt) {
+    if (!brewP) { brewP = makeBrew(ICON, WORD); scene.add(brewP); }
+    const BT = tt * 17, tb = cl(BT / 6), t = cl((BT - 6) / 11);
     const U = brewP.userData, Kt = U.kettle, Sv = U.server, Dr = U.dripper, base = V(brewX, -1, .25);
-    const pop = ease(cl(t / .05)), out = 1 - ease(cl((t - .93) / .07));
+    const pop = ease(cl(tb / .1)), out = 1 - ease(cl((t - .93) / .07));
     // server + dripper on the floor (until picked up)
     const pick = ease(cl((t - .56) / .07)), back = ease(cl((t - .8) / .06));
     Dr.scale.setScalar(1 - ease(cl((t - .5) / .05))); Dr.position.y = .205 + ease(cl((t - .5) / .05)) * .1;
     const level = cl((t - .17) / .33) * .8 - cl((t - .66) / .1) * .65;
     U.server.userData.level.scale.y = Math.max(.001, level * .16); U.server.userData.level.position.y = level * .08;
-    U.bed.material.color.setHex(t > .14 ? 0x3a2416 : 0x6b4a32);
+    U.bed.material.color.setHex(t > .14 ? 0x3a2416 : 0x6b4a32); U.bed.visible = t > .02; U.bed.scale.setScalar(.4 + .6 * ease(cl(t / .1)));
     // cup: appears on the floor next to the server, filled there, then carried to the left hand
     const cs = (opt.cupScale || 1.5) * k * ease(cl((t - .5) / .05)), fy = yaw + face;
     let cupTop = null;
@@ -280,8 +313,8 @@ export async function mount(el, opt = {}) {
       if (lift > 0) reach(bone.rArm, bone.rFore, bone.rHand, cup.position.clone().add(V(-.06, 0, -.02)), lift * (1 - toL) * .95);
     }
     // kettle: right hand, pours over the dripper
-    const kw = ease(cl((t - .03) / .06)) * (1 - ease(cl((t - .45) / .06))), pour = ease(cl((t - .11) / .04)) * (1 - ease(cl((t - .43) / .03)));
-    Kt.visible = t < .53; Kt.scale.setScalar(SK * pop * (1 - ease(cl((t - .47) / .05))));
+    const kw = (BT > 6 ? 1 : 0) * ease(cl((t - .03) / .06)) * (1 - ease(cl((t - .45) / .06))), pour = ease(cl((t - .11) / .04)) * (1 - ease(cl((t - .43) / .03)));
+    Kt.visible = BT > 6 && t < .53; Kt.scale.setScalar(SK * ease(cl(t / .05)) * (1 - ease(cl((t - .47) / .05))));
     const dTop = base.clone().add(V(0, (.205 + .1) * SS, 0)), qy = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
     const qPour = qy.clone().multiply(new THREE.Quaternion().setFromAxisAngle(FWD, -.55 * pour - .1));
     const gR = grip(true);
@@ -298,13 +331,47 @@ export async function mount(el, opt = {}) {
     Sv.position.copy(sPos); Sv.quaternion.identity().slerp(qS, sw); Sv.scale.setScalar(SS * pop * (1 - ease(cl((t - .88) / .06))));
     if (sw > 0) { const hW = Sv.position.clone().add(Sv.userData.grip.clone().multiplyScalar(SS).applyQuaternion(Sv.quaternion)); reach(bone.rArm, bone.rFore, bone.rHand, hW, sw * .95); }
     brewP.updateMatrixWorld(true);
+    // bag: open it, sniff it (happy shiver + aroma swirl), then tip the beans into the V60
+    const Bg = U.bag, SB = 2.5;
+    const toFace = ease(cl((tb - .1) / .1)) * (1 - ease(cl((tb - .52) / .08))), toDrip = ease(cl((tb - .55) / .1)) * (1 - ease(cl((tb - .9) / .08)));
+    Bg.visible = BT < 6.1; Bg.scale.setScalar(SB * ease(cl(tb / .06)) * (1 - ease(cl((tb - .93) / .07))));
+    Bg.userData.strip.visible = tb < .2; Bg.userData.strip.position.set(-ease(cl((tb - .15) / .05)) * .05, .285 + ease(cl((tb - .15) / .05)) * .04, 0);
+    let pourB = 0, mouthW = null;
+    if (Bg.visible) {
+      const tip = ease(cl((tb - .64) / .06)) * (1 - ease(cl((tb - .86) / .05))); pourB = tip;
+      bone.head.updateWorldMatrix(true, false); const hp = V().setFromMatrixPosition(bone.head.matrixWorld);
+      const qF = new THREE.Quaternion().setFromAxisAngle(FWD, -.45), qD = new THREE.Quaternion().setFromAxisAngle(FWD, .3 + 2.1 * tip);
+      const gR2 = grip(true), hold = gR2.clone().sub(Bg.userData.grip.clone().multiplyScalar(SB));
+      const fT = hp.clone().add(V(-.16, .1, .3)).sub(Bg.userData.mouth.clone().multiplyScalar(SB).applyQuaternion(qF));
+      const dT = dTop.clone().add(V(.02, .2, 0)).sub(Bg.userData.mouth.clone().multiplyScalar(SB).applyQuaternion(qD));
+      Bg.position.copy(hold).lerp(fT, toFace).lerp(dT, toDrip); Bg.quaternion.identity().slerp(qF, toFace).slerp(qD, toDrip);
+      const hW = Bg.position.clone().add(Bg.userData.grip.clone().multiplyScalar(SB).applyQuaternion(Bg.quaternion)); reach(bone.rArm, bone.rFore, bone.rHand, hW, .35 + .6 * Math.max(toFace, toDrip));
+      Bg.updateMatrixWorld(true); mouthW = Bg.localToWorld(Bg.userData.mouth.clone());
+      // sniff: head tilts up, eyes on the bag, refreshing shiver
+      const sn = ease(cl((tb - .22) / .06)) * (1 - ease(cl((tb - .5) / .06))), sh = bell(cl((tb - .36) / .16));
+      turnWorld(bone.neck, UP, -.35 * toFace); turnWorld(bone.head, RIGHT, -.3 * sn);
+      turnWorld(bone.spine, FWD, Math.sin(time * 38) * .07 * sh); turnWorld(bone.head, FWD, Math.sin(time * 38 + 1) * .09 * sh);
+      // aroma swirl from the open bag to the nose
+      const nose = hp.clone().add(V(-.02, .05, .34));
+      U.aroma.forEach((sp, i) => { const u = (time * .8 + i / 6) % 1, w = sn * bell(u); sp.visible = w > .01; const p = mouthW.clone().lerp(nose, u); p.x += Math.sin(u * 9 + i) * .07; p.y += u * .3; p.z += Math.cos(u * 9 + i) * .04; sp.position.copy(p); sp.scale.setScalar(.16 + u * .22); sp.material.opacity = Math.min(1, w * 1.4); });
+      U.sparks.forEach((sp, i) => { const u = cl((tb - .38 - i * .03) / .12), w = bell(u); sp.visible = w > .01; sp.position.copy(hp).add(V([.38, -.05, .42][i], [.18, .42, .3][i] + u * .08, .3)); sp.scale.setScalar(.06 + .08 * w); sp.material.opacity = w; sp.material.rotation = time * 3 + i; });
+    } else { U.aroma.forEach(sp => sp.visible = false); U.sparks.forEach(sp => sp.visible = false); }
+    // beans fall into the V60 and stay there until the dripper is taken away
+    const Bn = U.beans, M4 = new THREE.Matrix4(), bq = new THREE.Quaternion(), bs = V(1, 1, 1).multiplyScalar(SS * .9);
+    Bn.visible = tb > .66 && t < .5;
+    if (Bn.visible) { const bedW = Dr.localToWorld(V(0, .06, 0)), u = cl((tb - .66) / .22);
+      for (let i = 0; i < 18; i++) { const s0 = i / 18 * .8, tau = (u - s0) * 1.3, ang = i * 2.4, rr = .025 * SS * Math.sqrt(i / 18), rest = bedW.clone().add(V(Math.cos(ang) * rr, (i % 3) * .008, Math.sin(ang) * rr * .6));
+        let p; if (tau <= 0 && tb < .9) p = V(0, -50, 0); else if (tau < .35 && tb < .9 && mouthW) { const f = tau / .35; p = mouthW.clone().lerp(rest, f); p.y += (1 - f * f) * 0 - 0; } else p = rest;
+        bq.setFromEuler(new THREE.Euler(i, i * 1.7, i * .3)); M4.compose(p, bq, bs); Bn.setMatrixAt(i, M4); }
+      Bn.instanceMatrix.needsUpdate = true; }
+    const Gs = U.gstream; Gs.visible = false;
     // streams
     const St = U.stream, Dp = U.drip; St.visible = false; Dp.visible = false;
     if (pour > .3) { St.visible = true; St.material = U.waterM; between(St, Kt.localToWorld(Kt.userData.tip.clone()), Dr.localToWorld(V(0, .07, 0))); }
     const cp = ease(cl((t - .66) / .03)) * (1 - ease(cl((t - .75) / .03)));
     if (cp > .3 && cupTop) { St.visible = true; St.material = U.streamC; between(St, Sv.localToWorld(Sv.userData.spout.clone()), cupTop.clone().add(V(0, -.02, 0)), 1.2); }
     // eyes on the tools: kettle/V60 first, then the pour into the cup
-    const lk = ease(cl((t - .02) / .06)) * (1 - ease(cl((t - .9) / .08))), lc = ease(cl((t - .5) / .08));
+    const lk = ease(cl((tb - .55) / .08)) * (1 - ease(cl((t - .9) / .08))), lc = ease(cl((t - .5) / .08));
     turnWorld(bone.neck, UP, (-.55 + .1 * lc) * lk); turnWorld(bone.head, RIGHT, (.32 + .1 * lc) * lk);
     if (t > .16 && t < .52) { Dp.visible = true; const u = (time * 2.2) % 1, y0 = base.y + .2 * SS, y1 = base.y + (.02 + level * .16) * SS; Dp.position.set(base.x, y0 + (y1 - y0) * u * u, base.z); Dp.scale.setScalar(SS); }
   }
@@ -327,6 +394,7 @@ export async function mount(el, opt = {}) {
     if (!ACTIONS[a]) return;
     if (act === 'walk') posX = root.position.x;
     if (a === 'brew') { const R = range(); brewX = posX - 1.3; }
+    if (a === 'chill') { chS = posX; chX0 = posX - 1.35; model.updateMatrixWorld(true); bone.hips.updateWorldMatrix(true, false); seatH = Math.max(.25, V().setFromMatrixPosition(bone.hips.matrixWorld).y - pivot.position.y - .4 + 1 - .12); if (chairP) { scene.remove(chairP); chairP = null; } }
     if (a === 'walk') { const R = range(); if (R < .5) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < Math.max(.5, R * .6) && ++i < 30); toX = tt; wPre = wPost = .4; walkDur = .8 + Math.abs(toX - fromX) / wSpd; } }
     act = a; actT = 0;
   }
