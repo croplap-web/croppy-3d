@@ -169,7 +169,7 @@ export async function mount(el, opt = {}) {
     if (!dragging) { yawV *= .92; yaw += yawV; yaw *= .965; }
     pivot.scale.set(1 - sq * .6, 1 + sq, 1 - sq * .6);
     sitW += ((sitting ? 1 : 0) - sitW) * Math.min(1, dt * 4);
-    pivot.position.y = y - .5 * sitW;
+    pivot.position.y = y - .4 * sitW;
     pivot.rotation.set(rx, yaw + face + ry, rz);
     sh.scale.setScalar(1 - y * .9); sh.material.opacity = (1 - y * 1.2) * (1 - sitW);
     model.updateMatrixWorld(true);
@@ -276,7 +276,7 @@ export async function mount(el, opt = {}) {
   return {
     play,
     // point at a screen position (client coords); holds for `ms`
-    point(cx, cy, ms = 2600) { const r = renderer.domElement.getBoundingClientRect(); const n = new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(n, cam); ray.ray.intersectPlane(plane, pointP); pointL = pointP.x > root.position.x; pointUntil = time + ms / 1000; if (act === 'walk') { posX = root.position.x; act = null; } lookT.set(pointL ? .8 : -.8, cl((cy - r.top - r.height * .3) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, ms); },
+    point(cx, cy, ms = 2600) { const r = renderer.domElement.getBoundingClientRect(); const n = new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(n, cam); ray.ray.intersectPlane(plane, pointP); pointL = pointP.x > root.position.x; pointUntil = time + ms / 1000; if (act === 'walk' || act === 'jump') posX = root.position.x; if (act) { act = null; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } } idleNext = time + 4; lookT.set(pointL ? .8 : -.8, cl((cy - r.top - r.height * .3) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, ms); },
     // hop to a pixel x inside the canvas; resolves on landing
     hopTo(px, h = .5) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); jumpH = h; act = 'jump'; actT = 0; onDone = res; }); },
     walkTo(px) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); walkDur = .8 + Math.abs(toX - fromX) / wSpd; act = 'walk'; actT = 0; onDone = res; }); },
