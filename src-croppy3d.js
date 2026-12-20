@@ -111,10 +111,10 @@ export async function mount(el, opt = {}) {
   // animation clips
   const mixer = new THREE.AnimationMixer(model);
   const clip = n => gltf.animations.find(a => a.name === n);
-  const aWalk = mixer.clipAction(clip('Casual_Walk') || clip('Walking'));
+  const aWalk = mixer.clipAction(clip(opt.walkClip || 'Walking') || clip('Casual_Walk'));
   const rest = []; model.traverse(o => { if (o.isBone) rest.push([o, o.quaternion.clone(), o.position.clone()]); });
-  aWalk.play(); aWalk.setEffectiveWeight(0); aWalk.timeScale = 1.35;
-  let walkW = 0;
+  aWalk.play(); aWalk.setEffectiveWeight(0); aWalk.timeScale = 1.1;
+  let walkW = 0, walkDur = 3.4;
 
   // state
   let act = null, actT = 0, posX = 0, fromX = 0, toX = 0, face = 0, dragging = false, lastX = 0, yaw = 0, yawV = 0;
@@ -126,12 +126,12 @@ export async function mount(el, opt = {}) {
     time += dt;
     let a = act, t = 0;
     if (act) {
-      actT += dt / ACTIONS[act].dur; t = actT;
+      actT += dt / (act === 'walk' ? walkDur : ACTIONS[act].dur); t = actT;
       if (actT >= 1) { if (act === 'walk') posX = toX; lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
     } else if (!opt.manual && time > idleNext) pickIdle();
 
     // walk clip weight
-    const wantWalk = a === 'walk' && t > .04 && t < .94 ? 1 : 0;
+    const wantWalk = a === 'walk' && t * walkDur > .3 && t * walkDur < walkDur - .35 ? 1 : 0;
     walkW += (wantWalk - walkW) * Math.min(1, dt * 6);
     aWalk.setEffectiveWeight(walkW);
     for (const [o, q, p] of rest) { o.quaternion.copy(q); o.position.copy(p); }
@@ -145,7 +145,7 @@ export async function mount(el, opt = {}) {
       else sq = -bell((t - .74) / .26) * .08;
     } else if (a === 'spin') { ry = ease(t) * Math.PI * 2; y = bell(t) * .1; }
     else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
-    if (a === 'walk') { root.position.x = fromX + (toX - fromX) * ease(t); const dir = Math.sign(toX - fromX); face += ((t < .9 ? dir * 1.0 : 0) - face) * Math.min(1, dt * 7); }
+    if (a === 'walk') { const T = t * walkDur, u = cl((T - .4) / (walkDur - .8)), sm = u * u * (3 - 2 * u) * .25 + u * .75; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((T < walkDur - .45 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
     else { root.position.x = posX; face += (0 - face) * Math.min(1, dt * 7); }
     sh.position.x = root.position.x;
     if (!dragging) { yawV *= .92; yaw += yawV; yaw *= .965; }
@@ -214,14 +214,14 @@ export async function mount(el, opt = {}) {
   function pickIdle() {
     const R = range();
     const L = ['wave', 'coffee', 'coffee', 'hop', 'look', 'nod', 'dance', 'spin'];
-    if (R > .25) L.push('walk', 'walk', 'walk');
+    if (R > .5) L.push('walk', 'walk', 'walk', 'walk', 'walk');
     let n; do { n = L[Math.floor(Math.random() * L.length)]; } while (n === lastAct);
     play(n);
   }
   function play(a) {
     if (!ACTIONS[a]) return;
     if (act === 'walk') posX = root.position.x;
-    if (a === 'walk') { const R = range(); if (R < .2) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < R * .5 && ++i < 20); toX = tt; } }
+    if (a === 'walk') { const R = range(); if (R < .5) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < Math.max(.5, R * .6) && ++i < 30); toX = tt; walkDur = .8 + Math.abs(toX - fromX) / .5; } }
     act = a; actT = 0;
   }
 
@@ -231,6 +231,10 @@ export async function mount(el, opt = {}) {
   cv.addEventListener('pointermove', e => { if (!dragging) return; const dx = e.clientX - lastX; lastX = e.clientX; if (Math.abs(e.clientX - downX) > 4) moved = true; yawV = dx * .012; yaw += yawV; });
   const up = () => { if (!dragging) return; dragging = false; cv.style.cursor = 'grab'; if (!moved && (!act || act === 'walk')) { if (act === 'walk') posX = root.position.x; play(['hop', 'spin', 'wave', 'dance', 'nod', 'coffee'][Math.floor(Math.random() * 6)]); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  if (opt.pass) { // wide canvas laid over page content: let clicks through, but a tap on Croppy still reacts
+    cv.style.pointerEvents = 'none';
+    window.addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom) return; const hw = Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect; const cx = r.left + r.width / 2 + root.position.x / (2 * hw) * r.width, half = r.width * .5 / hw; if (Math.abs(e.clientX - cx) < half && (!act || act === 'walk')) { if (act === 'walk') posX = root.position.x; play(['hop', 'spin', 'wave', 'dance', 'nod', 'coffee'][Math.floor(Math.random() * 6)]); } }, { passive: true });
+  }
   const gl = e => { const r = cv.getBoundingClientRect(); const hw = Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect; const cx = r.left + r.width / 2 + root.position.x / (2 * hw) * r.width, cy = r.top + r.height * .3; const p = e.touches ? e.touches[0] : e; if (!p) return; lookT.set(cl((p.clientX - cx) / 300, -1, 1), cl((p.clientY - cy) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, 2500); };
   window.addEventListener('pointermove', gl, { passive: true }); window.addEventListener('touchmove', gl, { passive: true }); window.addEventListener('pointerdown', gl, { passive: true });
 
@@ -243,7 +247,7 @@ export async function mount(el, opt = {}) {
     play,
     setCam(px, py, pz, tx, ty, tz) { cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz); },
     // test hook: render action a at normalized time t
-    renderAt(a, t, yawDeg = 0) { yaw = yawDeg * Math.PI / 180; yawV = 0; lookT.set(0, 0); look.set(0, 0); hasPtr = true; time = 0; if (a === 'walk') { fromX = -.6; toX = .6; } act = a || null; actT = a ? t : 0; mixer.setTime(t * 3); walkW = a === 'walk' ? 1 : 0; update(0); render(); },
+    renderAt(a, t, yawDeg = 0) { yaw = yawDeg * Math.PI / 180; yawV = 0; lookT.set(0, 0); look.set(0, 0); hasPtr = true; time = 0; if (a === 'walk') { fromX = -.6; toX = .6; walkDur = 3.2; } act = a || null; actT = a ? t : 0; mixer.setTime(t * 3); walkW = a === 'walk' ? 1 : 0; update(0); render(); },
   };
 }
 window.Croppy3D = { mount };
