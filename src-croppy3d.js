@@ -20,6 +20,8 @@ const ACTIONS = {
   } },
   spin: { dur: 1.5, f: t => ({ ry: ease(t) * Math.PI * 2, y: bell(t) * .12, sq: -bell(t) * .03 }) },
   dance: { dur: 2.4, f: t => ({ rz: Math.sin(t * Math.PI * 6) * .14 * bell(t), y: Math.abs(Math.sin(t * Math.PI * 6)) * .07 * bell(t), ry: Math.sin(t * Math.PI * 3) * .35 * bell(t), wave: Math.sin(t * Math.PI * 6) * .4 * bell(t) }) },
+  walk: { dur: 3.2, f: t => { const w = bell(Math.min(1, t * 4)) * bell(Math.min(1, (1 - t) * 4)); return { rz: Math.sin(t * Math.PI * 12) * .07 * w, y: Math.abs(Math.sin(t * Math.PI * 12)) * .045 * w, wave: Math.sin(t * Math.PI * 12) * .18 * w, walk: ease(t) }; } },
+  look: { dur: 2.4, f: t => ({ ry: Math.sin(t * Math.PI * 2) * .6 * bell(t), rx: -.05 * bell(t) }) },
   nod: { dur: 1.2, f: t => ({ rx: Math.sin(t * Math.PI * 4) * .12 * bell(t), sq: -Math.abs(Math.sin(t * Math.PI * 4)) * .03 * bell(t) }) },
 };
 
@@ -94,7 +96,7 @@ transformed=(uMi*vec4(uShoulder+R*(bp-uShoulder),1.)).xyz;`);
   };
 
   // state
-  let act = null, actT = 0, dragging = false, lastX = 0, yaw = 0, yawV = 0, look = new THREE.Vector2(), lookT = new THREE.Vector2();
+  let act = null, actT = 0, posX = 0, fromX = 0, toX = 0, face = 0, dragging = false, lastX = 0, yaw = 0, yawV = 0, look = new THREE.Vector2(), lookT = new THREE.Vector2();
   const clock = new THREE.Timer(); let time = 0, visible = true, raf = 0, idleNext = 4;
 
   function pose(dt) {
@@ -102,9 +104,12 @@ transformed=(uMi*vec4(uShoulder+R*(bp-uShoulder),1.)).xyz;`);
     let p = { y: 0, sq: 0, rx: 0, ry: 0, rz: 0, wave: 0 };
     if (act) {
       actT += dt / ACTIONS[act].dur;
-      if (actT >= 1) { act = null; idleNext = time + 7 + Math.random() * 4; }
+      if (actT >= 1) { if (act === 'walk') posX = toX; act = null; idleNext = time + 3 + Math.random() * 3; }
       else p = Object.assign(p, ACTIONS[act].f(actT));
-    } else if (!opt.manual && time > idleNext) play(['wave', 'hop', 'nod', 'dance'][Math.floor(Math.random() * 4)]);
+    } else if (!opt.manual && time > idleNext) { const R = range(); const L = R > .25 ? ['walk', 'walk', 'wave', 'hop', 'look', 'nod', 'dance', 'spin'] : ['wave', 'hop', 'look', 'nod', 'dance', 'spin']; play(L[Math.floor(Math.random() * L.length)]); }
+    if (p.walk !== undefined) { root.position.x = fromX + (toX - fromX) * p.walk; const dir = Math.sign(toX - fromX); face += ((p.walk < .92 ? dir * 1.1 : 0) - face) * .12; } else { root.position.x = posX; face *= .88; }
+    sh.position.x = root.position.x;
+    if (!act && !hasPtr) { lookT.set(Math.sin(time * .5) * .5, Math.sin(time * .37) * .2); }
     // idle breathing + sway
     const br = Math.sin(time * 2.1) * .012, sw = Math.sin(time * 1.1) * .025;
     // drag inertia + spring back to front
@@ -112,7 +117,7 @@ transformed=(uMi*vec4(uShoulder+R*(bp-uShoulder),1.)).xyz;`);
     look.lerp(lookT, .08);
     pivot.scale.set(1 - p.sq * .6 - br * .4, 1 + p.sq + br, 1 - p.sq * .6 - br * .4);
     pivot.position.y = -1 + p.y;
-    pivot.rotation.set(p.rx + look.y * .12, yaw + p.ry + look.x * .35, p.rz + sw * .4);
+    pivot.rotation.set(p.rx + look.y * .12, yaw + face + p.ry + look.x * .45, p.rz + sw * .4);
     U.uWave.value = p.wave + .04 * Math.sin(time * 1.7);
     sh.scale.setScalar(1 - p.y * .9); sh.material.opacity = 1 - p.y * 1.2;
   }
@@ -122,27 +127,28 @@ transformed=(uMi*vec4(uShoulder+R*(bp-uShoulder),1.)).xyz;`);
     renderer.render(scene, cam);
     raf = requestAnimationFrame(frame);
   }
-  function play(a) { if (ACTIONS[a]) { act = a; actT = 0; } }
+  function range() { const hw = Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect; return Math.max(0, hw - .75); }
+  function play(a) { if (!ACTIONS[a]) return; if (a === 'walk') { const R = range(); if (R < .2) a = 'hop'; else { fromX = posX; let t; do { t = (Math.random() * 2 - 1) * R; } while (Math.abs(t - posX) < R * .5 && R > .2 && Math.random() < .9); toX = t; } } act = a; actT = 0; }
 
   // interaction
   const cv = renderer.domElement; let downX = 0, moved = false;
   cv.addEventListener('pointerdown', e => { dragging = true; moved = false; lastX = downX = e.clientX; cv.style.cursor = 'grabbing'; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', e => {
-    const r = cv.getBoundingClientRect();
-    lookT.set(((e.clientX - r.left) / r.width - .5) * 2, ((e.clientY - r.top) / r.height - .5) * 2);
     if (!dragging) return;
     const dx = e.clientX - lastX; lastX = e.clientX; if (Math.abs(e.clientX - downX) > 4) moved = true;
     yawV = dx * .012; yaw += yawV;
   });
-  const up = () => { if (!dragging) return; dragging = false; cv.style.cursor = 'grab'; if (!moved) play(['hop', 'spin', 'wave', 'dance'][Math.floor(Math.random() * 4)]); };
+  const up = () => { if (!dragging) return; dragging = false; cv.style.cursor = 'grab'; if (!moved) play(['hop', 'spin', 'wave', 'dance', 'nod'][Math.floor(Math.random() * 5)]); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('pointerleave', () => lookT.set(0, 0));
+  let hasPtr = false, ptrT = 0;
+  const gl = e => { const r = cv.getBoundingClientRect(); const cx = r.left + r.width / 2 + root.position.x / (2 * Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect) * r.width, cy = r.top + r.height * .35; const p = e.touches ? e.touches[0] : e; if (!p) return; lookT.set(Math.max(-1, Math.min(1, (p.clientX - cx) / 300)), Math.max(-1, Math.min(1, (p.clientY - cy) / 300))); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, 2500); };
+  window.addEventListener('pointermove', gl, { passive: true }); window.addEventListener('touchmove', gl, { passive: true }); window.addEventListener('pointerdown', gl, { passive: true });
 
   const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); });
   ro.observe(el);
   if ('IntersectionObserver' in window && !opt.manual) new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible && !raf) { clock.update(); raf = requestAnimationFrame(frame); } }).observe(el);
 
-  if (!opt.manual) { play(opt.action || 'wave'); raf = requestAnimationFrame(frame); }
+  idleNext = 2.5; if (!opt.manual) { play(opt.action || 'wave'); raf = requestAnimationFrame(frame); }
   return {
     play,
     renderAt(a, t, yawDeg = 0) { act = null; time = 0; yaw = yawDeg * Math.PI / 180; yawV = 0; let p; if (a && ACTIONS[a]) { act = a; actT = t - .0001; } pose(.0001); renderer.render(scene, cam); },
