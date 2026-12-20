@@ -52,15 +52,15 @@ function makeCup() {
   const blue = new THREE.MeshStandardMaterial({ color: 0x9fd3ee, roughness: .4 });
   // printed body: official Crop Lap icon + wordmark on the front (u=.5 after offset faces +Z)
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const cx = cv.getContext('2d');
-  cx.fillStyle = '#f7f9fa'; cx.fillRect(0, 0, 512, 256); cx.fillStyle = '#274c59'; cx.fillRect(0, 226, 512, 30);
+  cx.fillStyle = '#a9cbea'; cx.fillRect(0, 0, 512, 256); cx.fillStyle = '#f7f9fa'; cx.fillRect(0, 238, 512, 18); cx.fillRect(0, 0, 512, 6);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.offset.x = .5; tex.wrapS = THREE.RepeatWrapping;
   const draw = (svg, x, y, w, h) => new Promise(r => { const im = new Image(); im.onload = () => { cx.drawImage(im, x, y, w, h); tex.needsUpdate = true; r(); }; im.onerror = r; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   draw(ICON, 256 - 80, 18, 160, 144); draw(WORD, 256 - 85, 168, 170, 50);
   const printed = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 });
   const body = new THREE.Mesh(new THREE.CylinderGeometry(.075, .058, .2, 32, 1, true), printed); g.add(body);
   const base = new THREE.Mesh(new THREE.CircleGeometry(.058, 24), white); base.rotation.x = Math.PI / 2; base.position.y = -.1; g.add(base);
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .022, 28), blue); lid.position.y = .11; g.add(lid);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(.06, .074, .018, 28), blue); top.position.y = .129; g.add(top);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .022, 28), white); lid.position.y = .11; g.add(lid);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(.06, .074, .018, 28), white); top.position.y = .129; g.add(top);
   const dot = new THREE.Mesh(new THREE.SphereGeometry(.012, 10, 8), white); dot.position.set(0, .138, .042); g.add(dot);
   // steam
   const st = document.createElement('canvas'); st.width = st.height = 64; const sg = st.getContext('2d');
