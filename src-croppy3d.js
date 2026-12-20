@@ -1,37 +1,70 @@
-// Crop Lap: Croppy 3D (real model from Meshy, animated in three.js)
+// Crop Lap: Croppy 3D v2 (rigged Meshy model; clips: Idle, Casual_Walk; procedural wave/coffee/hop/spin/dance/nod/look)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
+const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-const easeOut = t => 1 - Math.pow(1 - t, 3);
-const bell = t => Math.sin(Math.PI * Math.min(1, Math.max(0, t)));
+const bell = t => Math.sin(Math.PI * cl(t));
+// smooth in/out envelope: ramps up during [0,a], down during [1-b,1]
+const env = (t, a = .18, b = .18) => ease(cl(t / a)) * ease(cl((1 - t) / b));
 
-// Each action returns pose deltas for normalized time t (0..1)
-const ACTIONS = {
-  wave: { dur: 2.2, f: t => ({ wave: bell(t) * Math.sin(t * Math.PI * 8) * .32 + bell(t) * .05, ry: bell(t) * .25, rz: Math.sin(t * Math.PI * 4) * .03 * bell(t) }) },
-  hop: { dur: 1.1, f: t => { // anticipation squash, jump, land squash
-    let y = 0, s = 0;
-    if (t < .18) s = -bell(t / .18 / 2) * .12;
-    else if (t < .72) { const u = (t - .18) / .54; y = 4 * u * (1 - u) * .32; s = u < .5 ? .08 * (1 - u * 2) : 0; }
-    else s = -bell((t - .72) / .28) * .1;
-    return { y, sq: s, wave: bell(t) * .3 };
-  } },
-  spin: { dur: 1.5, f: t => ({ ry: ease(t) * Math.PI * 2, y: bell(t) * .12, sq: -bell(t) * .03 }) },
-  dance: { dur: 2.4, f: t => ({ rz: Math.sin(t * Math.PI * 6) * .14 * bell(t), y: Math.abs(Math.sin(t * Math.PI * 6)) * .07 * bell(t), ry: Math.sin(t * Math.PI * 3) * .35 * bell(t), wave: Math.sin(t * Math.PI * 6) * .4 * bell(t) }) },
-  walk: { dur: 3.2, f: t => { const w = bell(Math.min(1, t * 4)) * bell(Math.min(1, (1 - t) * 4)); return { rz: Math.sin(t * Math.PI * 12) * .07 * w, y: Math.abs(Math.sin(t * Math.PI * 12)) * .045 * w, wave: Math.sin(t * Math.PI * 12) * .18 * w, walk: ease(t) }; } },
-  look: { dur: 2.4, f: t => ({ ry: Math.sin(t * Math.PI * 2) * .6 * bell(t), rx: -.05 * bell(t) }) },
-  nod: { dur: 1.2, f: t => ({ rx: Math.sin(t * Math.PI * 4) * .12 * bell(t), sq: -Math.abs(Math.sin(t * Math.PI * 4)) * .03 * bell(t) }) },
-};
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const _v1 = V(), _v2 = V(), _v3 = V(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+
+// Rotate `bone` so that the direction bone->child points toward world direction `dir`, blended by w.
+function aim(bone, child, dir, w) {
+  if (w <= 0) return;
+  bone.updateWorldMatrix(true, false); child.updateWorldMatrix(false, false);
+  const bp = _v1.setFromMatrixPosition(bone.matrixWorld), cp = _v2.setFromMatrixPosition(child.matrixWorld);
+  const cur = _v3.subVectors(cp, bp).normalize();
+  const rot = _q1.setFromUnitVectors(cur, _v2.copy(dir).normalize());
+  // world rotation -> local: q_local' = qp^-1 * rot * qp * q_local
+  const qp = bone.parent.getWorldQuaternion(_q2);
+  const ql = qp.clone().invert().multiply(rot).multiply(qp).multiply(bone.quaternion);
+  bone.quaternion.slerp(ql, w);
+}
+// Rotate bone around a world axis by angle
+function turnWorld(bone, axis, ang) {
+  if (!ang) return;
+  const qp = bone.parent.getWorldQuaternion(_q2);
+  const r = _q1.setFromAxisAngle(axis, ang);
+  bone.quaternion.premultiply(qp.clone().invert().multiply(r).multiply(qp));
+}
 
 function shadowTex() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, 'rgba(20,40,50,.45)'); r.addColorStop(1, 'rgba(20,40,50,0)');
+  r.addColorStop(0, 'rgba(20,40,50,.42)'); r.addColorStop(1, 'rgba(20,40,50,0)');
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+
+// Crop Lap takeaway cup: white body, navy sleeve, light-blue lid
+function makeCup() {
+  const g = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xf7f9fa, roughness: .45 });
+  const navy = new THREE.MeshStandardMaterial({ color: 0x274c59, roughness: .55 });
+  const blue = new THREE.MeshStandardMaterial({ color: 0x9fd3ee, roughness: .4 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(.075, .058, .2, 28), white); g.add(body);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(.0735, .0625, .085, 28, 1, true), navy); sleeve.position.y = -.012; sleeve.scale.setScalar(1.025); g.add(sleeve);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .022, 28), blue); lid.position.y = .11; g.add(lid);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(.06, .074, .018, 28), blue); top.position.y = .129; g.add(top);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(.012, 10, 8), white); dot.position.set(0, .138, .042); g.add(dot);
+  // steam
+  const st = document.createElement('canvas'); st.width = st.height = 64; const sg = st.getContext('2d');
+  const rg = sg.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, 'rgba(255,255,255,.85)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); sg.fillStyle = rg; sg.fillRect(0, 0, 64, 64);
+  const smat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(st), transparent: true, depthWrite: false });
+  g.userData.steam = [0, 1, 2].map(i => { const s = new THREE.Sprite(smat.clone()); s.scale.setScalar(.06); g.add(s); return s; });
+  g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  return g;
+}
+
+// Actions: dur in seconds; f(t) returns layer weights/params
+const ACTIONS = {
+  wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
+};
 
 export async function mount(el, opt = {}) {
   const W = () => el.clientWidth || 300, H = () => el.clientHeight || 360;
@@ -58,100 +91,159 @@ export async function mount(el, opt = {}) {
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
   const gltf = opt.data ? await loader.parseAsync(opt.data, '') : await loader.loadAsync(opt.src || 'croppy.glb');
   const model = gltf.scene;
-  let mesh; model.traverse(o => { if (o.isMesh) mesh = o; });
-  const mat = mesh.material;
-  mat.metalness = 0; mat.metalnessMap = null; mat.roughness = .62; mat.side = THREE.FrontSide;
+  let mesh; model.traverse(o => { if (o.isSkinnedMesh || (o.isMesh && !mesh)) mesh = o; });
+  mesh.frustumCulled = false;
+  const mat = mesh.material; mat.metalness = 0; mat.metalnessMap = null; mat.roughness = .62; mat.side = THREE.FrontSide;
+  const B = n => model.getObjectByName('mixamorig' + n) || model.getObjectByName('mixamorig:' + n);
+  const bone = { hips: B('Hips'), spine: B('Spine'), spine2: B('Spine2'), neck: B('Neck'), head: B('Head'),
+    rArm: B('RightArm'), rFore: B('RightForeArm'), rHand: B('RightHand'), lArm: B('LeftArm'), lFore: B('LeftForeArm'), lHand: B('LeftHand') };
 
-  // normalize: height 2, feet at y=-1, centered
-  const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
-  const k = 2 / size.y; model.scale.setScalar(k); model.position.set(-ctr.x * k, -box.min.y * k - 1, -ctr.z * k);
-  const pivot = new THREE.Group(); // feet pivot for squash/tilt
-  const body = new THREE.Group(); body.add(model); pivot.add(body); pivot.position.y = -1; body.position.y = 1;
+  // normalize: height 2, feet at y=-1 (model units: 1.9 tall)
+  const k = 2 / 1.9; model.scale.setScalar(k); model.position.set(0, -1, 0);
+  const pivot = new THREE.Group(); pivot.add(model); // feet pivot
   const root = new THREE.Group(); root.add(pivot); scene.add(root);
 
-  // shadow
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false }));
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false }));
   sh.rotation.x = -Math.PI / 2; sh.position.y = -1.0; scene.add(sh);
 
-  // Waving arm: bend the raised arm region around its shoulder in the vertex shader
-  // Region given in normalized model space (after scale): x<armX, y>armY (character's right hand, viewer's left)
-  const inv = new THREE.Matrix4().copy(mesh.matrixWorld);
-  model.updateMatrixWorld(true);
-  const U = { uWave: { value: 0 }, uShoulder: { value: new THREE.Vector3(opt.sx ?? -.5, opt.sy ?? .18, 0) }, uX: { value: new THREE.Vector2(opt.x0 ?? -.30, opt.x1 ?? -.40) }, uY: { value: new THREE.Vector2(opt.y0 ?? .12, opt.y1 ?? .28) }, uM: { value: new THREE.Matrix4() }, uMi: { value: new THREE.Matrix4() }, uDbg: { value: opt.debug ? 1 : 0 } };
-  // matrices map mesh-local <-> "body space" (the normalized space the region is defined in)
-  const toBody = new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(mesh.matrixWorld);
-  U.uM.value.copy(toBody); U.uMi.value.copy(toBody).invert();
-  mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-uniform float uWave; uniform vec3 uShoulder; uniform vec2 uX; uniform vec2 uY; uniform mat4 uM; uniform mat4 uMi; varying float vW;
-mat3 rotZ(float a){float c=cos(a),s=sin(a);return mat3(c,s,0.,-s,c,0.,0.,0.,1.);}`)
-      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-vec3 bp=(uM*vec4(position,1.)).xyz; float w=smoothstep(uX.x,uX.y,bp.x)*smoothstep(uY.x,uY.y,bp.y); vW=w;
-mat3 R=rotZ(uWave*w); objectNormal=(uMi*vec4(R*(mat3(uM)*objectNormal),0.)).xyz;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-transformed=(uMi*vec4(uShoulder+R*(bp-uShoulder),1.)).xyz;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vW; uniform float uDbg;')
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif(uDbg>0.5) gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(1.,0.,0.),vW*.7);');
-  };
+  const cup = makeCup(); cup.visible = false; scene.add(cup);
+
+  // animation clips
+  const mixer = new THREE.AnimationMixer(model);
+  const clip = n => gltf.animations.find(a => a.name === n);
+  const aWalk = mixer.clipAction(clip('Casual_Walk') || clip('Walking'));
+  const rest = []; model.traverse(o => { if (o.isBone) rest.push([o, o.quaternion.clone(), o.position.clone()]); });
+  aWalk.play(); aWalk.setEffectiveWeight(0); aWalk.timeScale = 1.35;
+  let walkW = 0;
 
   // state
-  let act = null, actT = 0, posX = 0, fromX = 0, toX = 0, face = 0, dragging = false, lastX = 0, yaw = 0, yawV = 0, look = new THREE.Vector2(), lookT = new THREE.Vector2();
-  const clock = new THREE.Timer(); let time = 0, visible = true, raf = 0, idleNext = 4;
+  let act = null, actT = 0, posX = 0, fromX = 0, toX = 0, face = 0, dragging = false, lastX = 0, yaw = 0, yawV = 0;
+  const look = new THREE.Vector2(), lookT = new THREE.Vector2();
+  const clock = new THREE.Timer(); let time = 0, visible = true, raf = 0, idleNext = 4, hasPtr = false, ptrT = 0, lastAct = '';
+  const UP = V(0, 1, 0), RIGHT = V(1, 0, 0), FWD = V(0, 0, 1);
 
-  function pose(dt) {
+  function update(dt) {
     time += dt;
-    let p = { y: 0, sq: 0, rx: 0, ry: 0, rz: 0, wave: 0 };
+    let a = act, t = 0;
     if (act) {
-      actT += dt / ACTIONS[act].dur;
-      if (actT >= 1) { if (act === 'walk') posX = toX; act = null; idleNext = time + 3 + Math.random() * 3; }
-      else p = Object.assign(p, ACTIONS[act].f(actT));
-    } else if (!opt.manual && time > idleNext) { const R = range(); const L = R > .25 ? ['walk', 'walk', 'wave', 'hop', 'look', 'nod', 'dance', 'spin'] : ['wave', 'hop', 'look', 'nod', 'dance', 'spin']; play(L[Math.floor(Math.random() * L.length)]); }
-    if (p.walk !== undefined) { root.position.x = fromX + (toX - fromX) * p.walk; const dir = Math.sign(toX - fromX); face += ((p.walk < .92 ? dir * 1.1 : 0) - face) * .12; } else { root.position.x = posX; face *= .88; }
+      actT += dt / ACTIONS[act].dur; t = actT;
+      if (actT >= 1) { if (act === 'walk') posX = toX; lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
+    } else if (!opt.manual && time > idleNext) pickIdle();
+
+    // walk clip weight
+    const wantWalk = a === 'walk' && t > .04 && t < .94 ? 1 : 0;
+    walkW += (wantWalk - walkW) * Math.min(1, dt * 6);
+    aWalk.setEffectiveWeight(walkW);
+    for (const [o, q, p] of rest) { o.quaternion.copy(q); o.position.copy(p); }
+    mixer.update(dt);
+
+    // root transforms
+    let y = 0, sq = 0, rx = 0, ry = 0, rz = 0;
+    if (a === 'hop') {
+      if (t < .2) sq = -bell(t / .2 / 2) * .1;
+      else if (t < .74) { const u = (t - .2) / .54; y = 4 * u * (1 - u) * .3; sq = u < .5 ? .06 * (1 - u * 2) : 0; }
+      else sq = -bell((t - .74) / .26) * .08;
+    } else if (a === 'spin') { ry = ease(t) * Math.PI * 2; y = bell(t) * .1; }
+    else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
+    if (a === 'walk') { root.position.x = fromX + (toX - fromX) * ease(t); const dir = Math.sign(toX - fromX); face += ((t < .9 ? dir * 1.0 : 0) - face) * Math.min(1, dt * 7); }
+    else { root.position.x = posX; face += (0 - face) * Math.min(1, dt * 7); }
     sh.position.x = root.position.x;
-    if (!act && !hasPtr) { lookT.set(Math.sin(time * .5) * .5, Math.sin(time * .37) * .2); }
-    // idle breathing + sway
-    const br = Math.sin(time * 2.1) * .012, sw = Math.sin(time * 1.1) * .025;
-    // drag inertia + spring back to front
     if (!dragging) { yawV *= .92; yaw += yawV; yaw *= .965; }
-    look.lerp(lookT, .08);
-    pivot.scale.set(1 - p.sq * .6 - br * .4, 1 + p.sq + br, 1 - p.sq * .6 - br * .4);
-    pivot.position.y = -1 + p.y;
-    pivot.rotation.set(p.rx + look.y * .12, yaw + face + p.ry + look.x * .45, p.rz + sw * .4);
-    U.uWave.value = p.wave + .04 * Math.sin(time * 1.7);
-    sh.scale.setScalar(1 - p.y * .9); sh.material.opacity = 1 - p.y * 1.2;
+    pivot.scale.set(1 - sq * .6, 1 + sq, 1 - sq * .6);
+    pivot.position.y = y;
+    pivot.rotation.set(rx, yaw + face + ry, rz);
+    sh.scale.setScalar(1 - y * .9); sh.material.opacity = 1 - y * 1.2;
+    model.updateMatrixWorld(true);
+
+    // procedural bone layers (applied on top of the clip pose)
+    { const br = Math.sin(time * 2.2), iw = 1 - walkW;
+      turnWorld(bone.spine, RIGHT, br * .025 * iw); turnWorld(bone.spine2, FWD, Math.sin(time * 1.1) * .03 * iw);
+      turnWorld(bone.rArm, FWD, (-.06 + Math.sin(time * 2.2 + .5) * .05) * iw); turnWorld(bone.lArm, FWD, (.06 - Math.sin(time * 2.2 + .5) * .05) * iw); }
+    if (!act && !hasPtr) lookT.set(Math.sin(time * .5) * .45, Math.sin(time * .37) * .15);
+    look.lerp(lookT, Math.min(1, dt * 5));
+    const lookW = a === 'spin' || a === 'coffee' ? .2 : 1;
+    turnWorld(bone.neck, UP, look.x * .35 * lookW); turnWorld(bone.head, UP, look.x * .3 * lookW);
+    turnWorld(bone.head, RIGHT, look.y * .25 * lookW);
+
+    if (a === 'wave') {
+      const e = env(t, .2, .22), s = Math.sin(t * Math.PI * 7);
+      aim(bone.rArm, bone.rFore, V(-.55, .8, .2), e);
+      bone.rFore.updateWorldMatrix(true, false);
+      aim(bone.rFore, bone.rHand, V(-.15 + s * .45, 1, .25), e);
+      turnWorld(bone.head, FWD, -.12 * e); turnWorld(bone.spine2, FWD, .06 * e * s);
+    }
+    if (a === 'nod') { const e = env(t, .15, .15); turnWorld(bone.head, RIGHT, Math.sin(t * Math.PI * 4) * .28 * e); }
+    if (a === 'look') { const e = env(t, .2, .2); turnWorld(bone.neck, UP, Math.sin(t * Math.PI * 2) * .55 * e); turnWorld(bone.head, RIGHT, -.12 * e); }
+    if (a === 'hop') { const e = bell(t) * .85; aim(bone.rArm, bone.rFore, V(-.55, .75, .3), e); aim(bone.lArm, bone.lFore, V(.55, .75, .3), e); }
+    if (a === 'dance') { const e = env(t, .12, .12) * .8, s = Math.sin(t * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.6, .55 + .35 * s, .3), e); aim(bone.lArm, bone.lFore, V(.6, .55 - .35 * s, .3), e); }
+
+    // coffee: bring cup in (left hand), sip twice, happy wiggle, put away
+    cup.visible = a === 'coffee';
+    if (a === 'coffee') {
+      const e = env(t, .1, .1);
+      const sip = Math.max(bell((t - .28) / .2), bell((t - .56) / .2)); // two sips
+      aim(bone.lArm, bone.lFore, V(.25 - sip * .1, -.15 + sip * .4, .95), e);
+      bone.lFore.updateWorldMatrix(true, false);
+      aim(bone.lFore, bone.lHand, V(-.65 - sip * .15, .3 + sip * .25, .65), e);
+      turnWorld(bone.head, RIGHT, (.1 * sip - .05) * e); turnWorld(bone.neck, UP, .18 * e);
+      turnWorld(bone.spine2, RIGHT, .08 * sip * e);
+      if (t > .78) { const h = bell((t - .78) / .2); turnWorld(bone.head, FWD, Math.sin(t * 60) * .08 * h); }
+      bone.lHand.updateWorldMatrix(true, false);
+      const hp = V().setFromMatrixPosition(bone.lHand.matrixWorld);
+      const mid = B('LeftHandMiddle1'), m2 = B('LeftHandMiddle2'); m2.updateWorldMatrix(true, false);
+      const mp = V().setFromMatrixPosition(m2.matrixWorld);
+      const g = hp.clone().lerp(mp, .55); // palm/finger grip point
+      const fy = yaw + face, tilt = sip * .75;
+      const cs = 1.15 * k * (0.3 + .7 * ease(cl(t / .08))) * (1 - ease(cl((t - .92) / .08)) * .7);
+      const n = V(-.55, 0, .83).applyAxisAngle(UP, fy).normalize(); // from palm into the cup (inward + forward)
+      cup.quaternion.setFromEuler(new THREE.Euler(-tilt * Math.cos(fy), fy, tilt * .4));
+      const axisUp = UP.clone().applyQuaternion(cup.quaternion);
+      cup.position.copy(g).addScaledVector(n, .075 * cs * .62).addScaledVector(axisUp, .012 * cs);
+      cup.scale.setScalar(cs);
+      cup.userData.steam.forEach((s, i) => { const u = (time * .7 + i / 3) % 1; s.position.set(Math.sin(u * 7 + i) * .02, .16 + u * .22, 0); s.material.opacity = (1 - sip) * .55 * bell(u); s.scale.setScalar(.05 + u * .07); });
+    }
   }
+
+  function render() { renderer.render(scene, cam); }
   function frame() {
     raf = 0; if (!visible) return;
-    clock.update(); pose(Math.min(.05, clock.getDelta()));
-    renderer.render(scene, cam);
+    clock.update(); update(Math.min(.05, clock.getDelta())); render();
     raf = requestAnimationFrame(frame);
   }
   function range() { const hw = Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect; return Math.max(0, hw - .75); }
-  function play(a) { if (!ACTIONS[a]) return; if (a === 'walk') { const R = range(); if (R < .2) a = 'hop'; else { fromX = posX; let t; do { t = (Math.random() * 2 - 1) * R; } while (Math.abs(t - posX) < R * .5 && R > .2 && Math.random() < .9); toX = t; } } act = a; actT = 0; }
+  function pickIdle() {
+    const R = range();
+    const L = ['wave', 'coffee', 'coffee', 'hop', 'look', 'nod', 'dance', 'spin'];
+    if (R > .25) L.push('walk', 'walk', 'walk');
+    let n; do { n = L[Math.floor(Math.random() * L.length)]; } while (n === lastAct);
+    play(n);
+  }
+  function play(a) {
+    if (!ACTIONS[a]) return;
+    if (act === 'walk') posX = root.position.x;
+    if (a === 'walk') { const R = range(); if (R < .2) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < R * .5 && ++i < 20); toX = tt; } }
+    act = a; actT = 0;
+  }
 
   // interaction
   const cv = renderer.domElement; let downX = 0, moved = false;
   cv.addEventListener('pointerdown', e => { dragging = true; moved = false; lastX = downX = e.clientX; cv.style.cursor = 'grabbing'; cv.setPointerCapture(e.pointerId); });
-  cv.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    const dx = e.clientX - lastX; lastX = e.clientX; if (Math.abs(e.clientX - downX) > 4) moved = true;
-    yawV = dx * .012; yaw += yawV;
-  });
-  const up = () => { if (!dragging) return; dragging = false; cv.style.cursor = 'grab'; if (!moved) play(['hop', 'spin', 'wave', 'dance', 'nod'][Math.floor(Math.random() * 5)]); };
+  cv.addEventListener('pointermove', e => { if (!dragging) return; const dx = e.clientX - lastX; lastX = e.clientX; if (Math.abs(e.clientX - downX) > 4) moved = true; yawV = dx * .012; yaw += yawV; });
+  const up = () => { if (!dragging) return; dragging = false; cv.style.cursor = 'grab'; if (!moved && (!act || act === 'walk')) { if (act === 'walk') posX = root.position.x; play(['hop', 'spin', 'wave', 'dance', 'nod', 'coffee'][Math.floor(Math.random() * 6)]); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  let hasPtr = false, ptrT = 0;
-  const gl = e => { const r = cv.getBoundingClientRect(); const cx = r.left + r.width / 2 + root.position.x / (2 * Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect) * r.width, cy = r.top + r.height * .35; const p = e.touches ? e.touches[0] : e; if (!p) return; lookT.set(Math.max(-1, Math.min(1, (p.clientX - cx) / 300)), Math.max(-1, Math.min(1, (p.clientY - cy) / 300))); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, 2500); };
+  const gl = e => { const r = cv.getBoundingClientRect(); const hw = Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect; const cx = r.left + r.width / 2 + root.position.x / (2 * hw) * r.width, cy = r.top + r.height * .3; const p = e.touches ? e.touches[0] : e; if (!p) return; lookT.set(cl((p.clientX - cx) / 300, -1, 1), cl((p.clientY - cy) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, 2500); };
   window.addEventListener('pointermove', gl, { passive: true }); window.addEventListener('touchmove', gl, { passive: true }); window.addEventListener('pointerdown', gl, { passive: true });
 
   const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); });
   ro.observe(el);
   if ('IntersectionObserver' in window && !opt.manual) new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible && !raf) { clock.update(); raf = requestAnimationFrame(frame); } }).observe(el);
 
-  idleNext = 2.5; if (!opt.manual) { play(opt.action || 'wave'); raf = requestAnimationFrame(frame); }
+  idleNext = 3; if (!opt.manual) { play(opt.action || 'wave'); raf = requestAnimationFrame(frame); }
   return {
     play,
-    renderAt(a, t, yawDeg = 0) { act = null; time = 0; yaw = yawDeg * Math.PI / 180; yawV = 0; let p; if (a && ACTIONS[a]) { act = a; actT = t - .0001; } pose(.0001); renderer.render(scene, cam); },
+    setCam(px, py, pz, tx, ty, tz) { cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz); },
+    // test hook: render action a at normalized time t
+    renderAt(a, t, yawDeg = 0) { yaw = yawDeg * Math.PI / 180; yawV = 0; lookT.set(0, 0); look.set(0, 0); hasPtr = true; time = 0; if (a === 'walk') { fromX = -.6; toX = .6; } act = a || null; actT = a ? t : 0; mixer.setTime(t * 3); walkW = a === 'walk' ? 1 : 0; update(0); render(); },
   };
 }
 window.Croppy3D = { mount };
