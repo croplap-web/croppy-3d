@@ -280,6 +280,7 @@ export async function mount(el, opt = {}) {
     // hop to a pixel x inside the canvas; resolves on landing
     hopTo(px, h = .5) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); jumpH = h; act = 'jump'; actT = 0; onDone = res; }); },
     walkTo(px) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); walkDur = .8 + Math.abs(toX - fromX) / wSpd; act = 'walk'; actT = 0; onDone = res; }); },
+    busy() { return !!act; },
     sit(on = true) { sitting = on; if (act === 'walk') { posX = root.position.x; act = null; } },
     jumpTo(px) { posX = toX = px2x(px); root.position.x = posX; },
     act(a) { return new Promise(res => { play(a); onDone = res; }); },
