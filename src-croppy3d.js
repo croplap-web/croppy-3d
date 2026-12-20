@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import ICON from '../icon.min.svg';
+import WORD from '../word.min.svg';
 
 const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -47,8 +49,15 @@ function makeCup() {
   const white = new THREE.MeshStandardMaterial({ color: 0xf7f9fa, roughness: .45 });
   const navy = new THREE.MeshStandardMaterial({ color: 0x274c59, roughness: .55 });
   const blue = new THREE.MeshStandardMaterial({ color: 0x9fd3ee, roughness: .4 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(.075, .058, .2, 28), white); g.add(body);
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(.0735, .0625, .085, 28, 1, true), navy); sleeve.position.y = -.012; sleeve.scale.setScalar(1.025); g.add(sleeve);
+  // printed body: official Crop Lap icon + wordmark on the front (u=.5 after offset faces +Z)
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const cx = cv.getContext('2d');
+  cx.fillStyle = '#f7f9fa'; cx.fillRect(0, 0, 512, 256); cx.fillStyle = '#274c59'; cx.fillRect(0, 226, 512, 30);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.offset.x = .5; tex.wrapS = THREE.RepeatWrapping;
+  const draw = (svg, x, y, w, h) => new Promise(r => { const im = new Image(); im.onload = () => { cx.drawImage(im, x, y, w, h); tex.needsUpdate = true; r(); }; im.onerror = r; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+  draw(ICON, 256 - 80, 18, 160, 144); draw(WORD, 256 - 85, 168, 170, 50);
+  const printed = new THREE.MeshStandardMaterial({ map: tex, roughness: .45 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(.075, .058, .2, 32, 1, true), printed); g.add(body);
+  const base = new THREE.Mesh(new THREE.CircleGeometry(.058, 24), white); base.rotation.x = Math.PI / 2; base.position.y = -.1; g.add(base);
   const lid = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .022, 28), blue); lid.position.y = .11; g.add(lid);
   const top = new THREE.Mesh(new THREE.CylinderGeometry(.06, .074, .018, 28), blue); top.position.y = .129; g.add(top);
   const dot = new THREE.Mesh(new THREE.SphereGeometry(.012, 10, 8), white); dot.position.set(0, .138, .042); g.add(dot);
@@ -63,7 +72,7 @@ function makeCup() {
 
 // Actions: dur in seconds; f(t) returns layer weights/params
 const ACTIONS = {
-  wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
+  jump: { dur: .8 }, wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
 };
 
 export async function mount(el, opt = {}) {
@@ -86,7 +95,8 @@ export async function mount(el, opt = {}) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x9cb8c4, .5));
 
   const cam = new THREE.PerspectiveCamera(28, W() / H(), .1, 50);
-  cam.position.set(0, .2, 5.1); cam.lookAt(0, .12, 0);
+  const camZ = opt.camZ || 5.1, camY = opt.camY ?? .12;
+  cam.position.set(0, camY + .08, camZ); cam.lookAt(0, camY, 0);
 
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
   const gltf = opt.data ? await loader.parseAsync(opt.data, '') : await loader.loadAsync(opt.src || 'croppy.glb');
@@ -96,6 +106,7 @@ export async function mount(el, opt = {}) {
   const mat = mesh.material; mat.metalness = 0; mat.metalnessMap = null; mat.roughness = .62; mat.side = THREE.FrontSide;
   const B = n => model.getObjectByName('mixamorig' + n) || model.getObjectByName('mixamorig:' + n);
   const bone = { hips: B('Hips'), spine: B('Spine'), spine2: B('Spine2'), neck: B('Neck'), head: B('Head'),
+    lUp: B('LeftUpLeg'), lLeg: B('LeftLeg'), lFoot: B('LeftFoot'), rUp: B('RightUpLeg'), rLeg: B('RightLeg'), rFoot: B('RightFoot'),
     rArm: B('RightArm'), rFore: B('RightForeArm'), rHand: B('RightHand'), lArm: B('LeftArm'), lFore: B('LeftForeArm'), lHand: B('LeftHand') };
 
   // normalize: height 2, feet at y=-1 (model units: 1.9 tall)
@@ -113,8 +124,9 @@ export async function mount(el, opt = {}) {
   const clip = n => gltf.animations.find(a => a.name === n);
   const aWalk = mixer.clipAction(clip(opt.walkClip || 'Walking') || clip('Casual_Walk'));
   const rest = []; model.traverse(o => { if (o.isBone) rest.push([o, o.quaternion.clone(), o.position.clone()]); });
-  aWalk.play(); aWalk.setEffectiveWeight(0); aWalk.timeScale = 1.1;
-  let walkW = 0, walkDur = 3.4;
+  aWalk.play(); aWalk.setEffectiveWeight(0); const wSpd = opt.walkSpeed || .8; aWalk.timeScale = 1.1 * wSpd / .5;
+  let sitting = false, sitW = 0, walkW = 0, walkDur = 3.4, onDone = null, jumpH = .5, pointW = 0, pointUntil = -1, pointL = true;
+  const pointP = V(), ray = new THREE.Raycaster(), plane = new THREE.Plane(V(0, 0, 1), -.3);
 
   // state
   let act = null, actT = 0, posX = 0, fromX = 0, toX = 0, face = 0, dragging = false, lastX = 0, yaw = 0, yawV = 0;
@@ -127,8 +139,8 @@ export async function mount(el, opt = {}) {
     let a = act, t = 0;
     if (act) {
       actT += dt / (act === 'walk' ? walkDur : ACTIONS[act].dur); t = actT;
-      if (actT >= 1) { if (act === 'walk') posX = toX; lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
-    } else if (!opt.manual && time > idleNext) pickIdle();
+      if (actT >= 1) { if (act === 'walk' || act === 'jump') posX = toX; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
+    } else if (!opt.manual && time > idleNext) { if (opt.idle === false) { idleNext = time + 8 + Math.random() * 6; play(['nod', 'look', 'wave', 'coffee'][Math.floor(Math.random() * 4)]); } else pickIdle(); }
 
     // walk clip weight
     const wantWalk = a === 'walk' && t * walkDur > .3 && t * walkDur < walkDur - .35 ? 1 : 0;
@@ -144,15 +156,22 @@ export async function mount(el, opt = {}) {
       else if (t < .74) { const u = (t - .2) / .54; y = 4 * u * (1 - u) * .3; sq = u < .5 ? .06 * (1 - u * 2) : 0; }
       else sq = -bell((t - .74) / .26) * .08;
     } else if (a === 'spin') { ry = ease(t) * Math.PI * 2; y = bell(t) * .1; }
+    else if (a === 'jump') {
+      if (t < .2) sq = -bell(t / .2 / 2) * .12;
+      else if (t < .8) { const u = (t - .2) / .6; y = 4 * u * (1 - u) * jumpH; sq = u < .5 ? .07 * (1 - u * 2) : 0; }
+      else sq = -bell((t - .8) / .2) * .1;
+    }
     else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
     if (a === 'walk') { const T = t * walkDur, u = cl((T - .4) / (walkDur - .8)), sm = u * u * (3 - 2 * u) * .25 + u * .75; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((T < walkDur - .45 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
+    else if (a === 'jump') { const u = cl((t - .2) / .6); root.position.x = fromX + (toX - fromX) * (u * u * (3 - 2 * u)); const dir = Math.sign(toX - fromX); face += ((t < .85 ? dir * .55 : 0) - face) * Math.min(1, dt * 9); }
     else { root.position.x = posX; face += (0 - face) * Math.min(1, dt * 7); }
     sh.position.x = root.position.x;
     if (!dragging) { yawV *= .92; yaw += yawV; yaw *= .965; }
     pivot.scale.set(1 - sq * .6, 1 + sq, 1 - sq * .6);
-    pivot.position.y = y;
+    sitW += ((sitting ? 1 : 0) - sitW) * Math.min(1, dt * 4);
+    pivot.position.y = y - .5 * sitW;
     pivot.rotation.set(rx, yaw + face + ry, rz);
-    sh.scale.setScalar(1 - y * .9); sh.material.opacity = 1 - y * 1.2;
+    sh.scale.setScalar(1 - y * .9); sh.material.opacity = (1 - y * 1.2) * (1 - sitW);
     model.updateMatrixWorld(true);
 
     // procedural bone layers (applied on top of the clip pose)
@@ -165,6 +184,15 @@ export async function mount(el, opt = {}) {
     turnWorld(bone.neck, UP, look.x * .35 * lookW); turnWorld(bone.head, UP, look.x * .3 * lookW);
     turnWorld(bone.head, RIGHT, look.y * .25 * lookW);
 
+    { const want = time < pointUntil && (!a || a === 'nod' || a === 'look') ? 1 : 0; pointW += (want - pointW) * Math.min(1, dt * 6);
+      if (pointW > .01) { const arm = pointL ? bone.lArm : bone.rArm, fore = pointL ? bone.lFore : bone.rFore, hand = pointL ? bone.lHand : bone.rHand;
+        arm.updateWorldMatrix(true, false); const sp = V().setFromMatrixPosition(arm.matrixWorld); const d = pointP.clone().sub(sp); d.y = Math.max(d.y, -.15 * d.length()); d.z += .35; d.normalize();
+        aim(arm, fore, d, pointW); fore.updateWorldMatrix(true, false); aim(fore, hand, d, pointW);
+        turnWorld(bone.neck, UP, (pointL ? .35 : -.35) * pointW); } }
+    if (sitW > .01) { const sw = Math.sin(time * 2.4) * .12;
+      aim(bone.lUp, bone.lLeg, V(.12, -.12, 1), sitW); aim(bone.rUp, bone.rLeg, V(-.12, -.12, 1), sitW);
+      bone.lLeg.updateWorldMatrix(true, false); bone.rLeg.updateWorldMatrix(true, false);
+      aim(bone.lLeg, bone.lFoot, V(0, -1, .25 + sw), sitW); aim(bone.rLeg, bone.rFoot, V(0, -1, .25 - sw), sitW); }
     if (a === 'wave') {
       const e = env(t, .2, .22), s = Math.sin(t * Math.PI * 7);
       aim(bone.rArm, bone.rFore, V(-.55, .8, .2), e);
@@ -174,6 +202,7 @@ export async function mount(el, opt = {}) {
     }
     if (a === 'nod') { const e = env(t, .15, .15); turnWorld(bone.head, RIGHT, Math.sin(t * Math.PI * 4) * .28 * e); }
     if (a === 'look') { const e = env(t, .2, .2); turnWorld(bone.neck, UP, Math.sin(t * Math.PI * 2) * .55 * e); turnWorld(bone.head, RIGHT, -.12 * e); }
+    if (a === 'jump') { const e = bell((t - .15) / .7) * .8; aim(bone.rArm, bone.rFore, V(-.6, .7, .3), e); aim(bone.lArm, bone.lFore, V(.6, .7, .3), e); }
     if (a === 'hop') { const e = bell(t) * .85; aim(bone.rArm, bone.rFore, V(-.55, .75, .3), e); aim(bone.lArm, bone.lFore, V(.55, .75, .3), e); }
     if (a === 'dance') { const e = env(t, .12, .12) * .8, s = Math.sin(t * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.6, .55 + .35 * s, .3), e); aim(bone.lArm, bone.lFore, V(.6, .55 - .35 * s, .3), e); }
 
@@ -194,9 +223,9 @@ export async function mount(el, opt = {}) {
       const mp = V().setFromMatrixPosition(m2.matrixWorld);
       const g = hp.clone().lerp(mp, .55); // palm/finger grip point
       const fy = yaw + face, tilt = sip * .75;
-      const cs = 1.15 * k * (0.3 + .7 * ease(cl(t / .08))) * (1 - ease(cl((t - .92) / .08)) * .7);
+      const cs = (opt.cupScale || 1.5) * k * (0.3 + .7 * ease(cl(t / .08))) * (1 - ease(cl((t - .92) / .08)) * .7);
       const n = V(-.55, 0, .83).applyAxisAngle(UP, fy).normalize(); // from palm into the cup (inward + forward)
-      cup.quaternion.setFromEuler(new THREE.Euler(-tilt * Math.cos(fy), fy, tilt * .4));
+      cup.quaternion.setFromEuler(new THREE.Euler(-tilt * .7, fy * .3 - .35 * (1 - sip), tilt * .4));
       const axisUp = UP.clone().applyQuaternion(cup.quaternion);
       cup.position.copy(g).addScaledVector(n, .075 * cs * .62).addScaledVector(axisUp, .012 * cs);
       cup.scale.setScalar(cs);
@@ -211,6 +240,7 @@ export async function mount(el, opt = {}) {
     raf = requestAnimationFrame(frame);
   }
   function range() { const hw = Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect; return Math.max(0, hw - .75); }
+  function px2x(px) { const hw = Math.tan(cam.fov * Math.PI / 360) * cam.position.z * cam.aspect; return (px / W() * 2 - 1) * hw; }
   function pickIdle() {
     const R = range();
     const L = ['wave', 'coffee', 'coffee', 'hop', 'look', 'nod', 'dance', 'spin'];
@@ -221,7 +251,7 @@ export async function mount(el, opt = {}) {
   function play(a) {
     if (!ACTIONS[a]) return;
     if (act === 'walk') posX = root.position.x;
-    if (a === 'walk') { const R = range(); if (R < .5) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < Math.max(.5, R * .6) && ++i < 30); toX = tt; walkDur = .8 + Math.abs(toX - fromX) / .5; } }
+    if (a === 'walk') { const R = range(); if (R < .5) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < Math.max(.5, R * .6) && ++i < 30); toX = tt; walkDur = .8 + Math.abs(toX - fromX) / wSpd; } }
     act = a; actT = 0;
   }
 
@@ -245,6 +275,14 @@ export async function mount(el, opt = {}) {
   idleNext = 3; if (!opt.manual) { play(opt.action || 'wave'); raf = requestAnimationFrame(frame); }
   return {
     play,
+    // point at a screen position (client coords); holds for `ms`
+    point(cx, cy, ms = 2600) { const r = renderer.domElement.getBoundingClientRect(); const n = new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(n, cam); ray.ray.intersectPlane(plane, pointP); pointL = pointP.x > root.position.x; pointUntil = time + ms / 1000; if (act === 'walk') { posX = root.position.x; act = null; } lookT.set(pointL ? .8 : -.8, cl((cy - r.top - r.height * .3) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, ms); },
+    // hop to a pixel x inside the canvas; resolves on landing
+    hopTo(px, h = .5) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); jumpH = h; act = 'jump'; actT = 0; onDone = res; }); },
+    walkTo(px) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); walkDur = .8 + Math.abs(toX - fromX) / wSpd; act = 'walk'; actT = 0; onDone = res; }); },
+    sit(on = true) { sitting = on; if (act === 'walk') { posX = root.position.x; act = null; } },
+    jumpTo(px) { posX = toX = px2x(px); root.position.x = posX; },
+    act(a) { return new Promise(res => { play(a); onDone = res; }); },
     setCam(px, py, pz, tx, ty, tz) { cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz); },
     // test hook: render action a at normalized time t
     renderAt(a, t, yawDeg = 0) { yaw = yawDeg * Math.PI / 180; yawV = 0; lookT.set(0, 0); look.set(0, 0); hasPtr = true; time = 0; if (a === 'walk') { fromX = -.6; toX = .6; walkDur = 3.2; } act = a || null; actT = a ? t : 0; mixer.setTime(t * 3); walkW = a === 'walk' ? 1 : 0; update(0); render(); },
