@@ -72,7 +72,7 @@ function makeCup() {
 
 // Actions: dur in seconds; f(t) returns layer weights/params
 const ACTIONS = {
-  jump: { dur: .8 }, hang: { dur: 2.6 }, wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
+  jump: { dur: .8 }, hang: { dur: 1.3 }, wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
 };
 
 export async function mount(el, opt = {}) {
@@ -125,8 +125,8 @@ export async function mount(el, opt = {}) {
   const aWalk = mixer.clipAction(clip(opt.walkClip || 'Walking') || clip('Casual_Walk'));
   const rest = []; model.traverse(o => { if (o.isBone) rest.push([o, o.quaternion.clone(), o.position.clone()]); });
   aWalk.play(); aWalk.setEffectiveWeight(0); const wSpd = opt.walkSpeed || .8; aWalk.timeScale = 1.1 * wSpd / .5;
-  let hangH = .5, sitting = false, sitW = 0, walkW = 0, walkDur = 3.4, onDone = null, jumpH = .5, pointW = 0, pointUntil = -1, pointL = true;
-  const pointP = V(), ray = new THREE.Raycaster(), plane = new THREE.Plane(V(0, 0, 1), -.3);
+  let hangR = true, wPre = .4, wPost = .4, hangH = .5, sitting = false, sitW = 0, walkW = 0, walkDur = 3.4, onDone = null, jumpH = .5, pointW = 0, pointUntil = -1, pointL = true;
+  const gP = V(), gPlane = new THREE.Plane(V(0, 0, 1), 0), pointP = V(), ray = new THREE.Raycaster(), plane = new THREE.Plane(V(0, 0, 1), -.3);
 
   // state
   let act = null, actT = 0, posX = 0, fromX = 0, toX = 0, face = 0, dragging = false, lastX = 0, yaw = 0, yawV = 0;
@@ -139,11 +139,11 @@ export async function mount(el, opt = {}) {
     let a = act, t = 0;
     if (act) {
       actT += dt / (act === 'walk' ? walkDur : ACTIONS[act].dur); t = actT;
-      if (actT >= 1) { if (act === 'walk' || act === 'jump') posX = toX; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
+      if (actT >= 1) { if (act === 'walk' || act === 'jump' || act === 'hang') posX = toX; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
     } else if (!opt.manual && time > idleNext) { if (opt.idle === false) { idleNext = time + 8 + Math.random() * 6; play(['nod', 'look', 'wave', 'coffee'][Math.floor(Math.random() * 4)]); } else pickIdle(); }
 
     // walk clip weight
-    const wantWalk = a === 'walk' && t * walkDur > .3 && t * walkDur < walkDur - .35 ? 1 : 0;
+    const wantWalk = a === 'walk' && t * walkDur > wPre * .75 && t * walkDur < walkDur - wPost * .9 ? 1 : 0;
     walkW += (wantWalk - walkW) * Math.min(1, dt * 6);
     aWalk.setEffectiveWeight(walkW);
     for (const [o, q, p] of rest) { o.quaternion.copy(q); o.position.copy(p); }
@@ -162,14 +162,15 @@ export async function mount(el, opt = {}) {
       else sq = -bell((t - .8) / .2) * .1;
     }
     else if (a === 'hang') {
-      if (t < .14) sq = -bell(t / .14 / 2) * .12;
-      else if (t < .3) { const u = (t - .14) / .16; y = hangH * Math.sin(u * Math.PI / 2) * 1.08; }
-      else if (t < .78) { const u = (t - .3) / .48; y = hangH * (1 + .04 * Math.sin(u * Math.PI * 4)); rz = Math.sin(u * Math.PI * 3) * .07; rx = -.05; }
-      else if (t < .9) { const u = (t - .78) / .12; y = hangH * (1 - u * u); }
-      else sq = -bell((t - .9) / .1) * .12;
+      // one-hand vault: plant a hand on the grab point G, swing the body over it, land on the other side
+      const dir = Math.sign(toX - fromX) || -1, gx = gP.x, a0 = gx - dir * .42, a1 = gx + dir * .75;
+      if (t < .25) { const u = t / .25; root.position.x = fromX + (a0 - fromX) * u; y = Math.sin(u * Math.PI / 2) * .04; }
+      else if (t < .72) { const u = (t - .25) / .47, sw = Math.sin(u * Math.PI); root.position.x = a0 + (a1 - a0) * u; y = .04 + sw * hangH; rz = -dir * .55 * sw; }
+      else { const u = (t - .72) / .28; root.position.x = a1 + (toX - a1) * u; y = .04 * (1 - u); sq = -bell(u) * .1; }
     }
     else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
-    if (a === 'walk') { const T = t * walkDur, u = cl((T - .4) / (walkDur - .8)), sm = u * u * (3 - 2 * u) * .25 + u * .75; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((T < walkDur - .45 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
+    if (a === 'walk') { const T = t * walkDur, u = cl((T - wPre) / (walkDur - wPre - wPost)), sm = (wPre && wPost) ? u * u * (3 - 2 * u) * .25 + u * .75 : u; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((wPost === 0 || T < walkDur - wPost - .05 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
+    else if (a === 'hang') { const dir = Math.sign(toX - fromX); face += (dir * (t > .15 && t < .75 ? .6 : 1.2) - face) * Math.min(1, dt * 9); }
     else if (a === 'jump') { const u = cl((t - .2) / .6); root.position.x = fromX + (toX - fromX) * (u * u * (3 - 2 * u)); const dir = Math.sign(toX - fromX); face += ((t < .85 ? dir * .55 : 0) - face) * Math.min(1, dt * 9); }
     else { root.position.x = posX; face += (0 - face) * Math.min(1, dt * 7); }
     sh.position.x = root.position.x;
@@ -209,8 +210,13 @@ export async function mount(el, opt = {}) {
     }
     if (a === 'nod') { const e = env(t, .15, .15); turnWorld(bone.head, RIGHT, Math.sin(t * Math.PI * 4) * .28 * e); }
     if (a === 'look') { const e = env(t, .2, .2); turnWorld(bone.neck, UP, Math.sin(t * Math.PI * 2) * .55 * e); turnWorld(bone.head, RIGHT, -.12 * e); }
-    if (a === 'hang') { const e = cl(t / .2) * cl((.92 - t) / .1); aim(bone.rArm, bone.rFore, V(-.12, 1, .2), e); aim(bone.lArm, bone.lFore, V(.12, 1, .2), e); bone.rFore.updateWorldMatrix(true, false); bone.lFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(.05, 1, .3), e); aim(bone.lFore, bone.lHand, V(-.05, 1, .3), e);
-      const hw = t > .3 && t < .8 ? 1 : 0; const lsw = Math.sin(time * 5) * .25; aim(bone.lUp, bone.lLeg, V(.05, -1, .15 + lsw), hw * .8); aim(bone.rUp, bone.rLeg, V(-.05, -1, .15 - lsw), hw * .8); }
+    if (a === 'hang') { const dir = Math.sign(toX - fromX) || -1, e = cl((t - .05) / .15) * cl((.58 - t) / .1), R = hangR;
+      const A = R ? bone.rArm : bone.lArm, F = R ? bone.rFore : bone.lFore, Hd = R ? bone.rHand : bone.lHand, oa = R ? bone.lArm : bone.rArm, OF = R ? bone.lFore : bone.rFore;
+      A.updateWorldMatrix(true, false); const sp = V().setFromMatrixPosition(A.matrixWorld), d = gP.clone().sub(sp);
+      aim(A, F, d, e); F.updateWorldMatrix(true, false); const fp = V().setFromMatrixPosition(F.matrixWorld); aim(F, Hd, gP.clone().sub(fp), e);
+      aim(oa, OF, V(-dir * .35, .5, .5), Math.sin(cl((t - .2) / .55) * Math.PI) * .2);
+      const sw = Math.sin(cl((t - .25) / .47) * Math.PI);
+      aim(bone.lUp, bone.lLeg, V(dir * 1.1 * sw, -1 + 1.05 * sw, .25), sw * .9); aim(bone.rUp, bone.rLeg, V(dir * 1.1 * sw, -1 + .95 * sw, .45), sw * .9); }
     if (a === 'jump') { const e = bell((t - .15) / .7) * .8; aim(bone.rArm, bone.rFore, V(-.6, .7, .3), e); aim(bone.lArm, bone.lFore, V(.6, .7, .3), e); }
     if (a === 'hop') { const e = bell(t) * .85; aim(bone.rArm, bone.rFore, V(-.55, .75, .3), e); aim(bone.lArm, bone.lFore, V(.55, .75, .3), e); }
     if (a === 'dance') { const e = env(t, .12, .12) * .8, s = Math.sin(t * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.6, .55 + .35 * s, .3), e); aim(bone.lArm, bone.lFore, V(.6, .55 - .35 * s, .3), e); }
@@ -260,7 +266,7 @@ export async function mount(el, opt = {}) {
   function play(a) {
     if (!ACTIONS[a]) return;
     if (act === 'walk') posX = root.position.x;
-    if (a === 'walk') { const R = range(); if (R < .5) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < Math.max(.5, R * .6) && ++i < 30); toX = tt; walkDur = .8 + Math.abs(toX - fromX) / wSpd; } }
+    if (a === 'walk') { const R = range(); if (R < .5) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < Math.max(.5, R * .6) && ++i < 30); toX = tt; wPre = wPost = .4; walkDur = .8 + Math.abs(toX - fromX) / wSpd; } }
     act = a; actT = 0;
   }
 
@@ -288,8 +294,9 @@ export async function mount(el, opt = {}) {
     point(cx, cy, ms = 2600) { const r = renderer.domElement.getBoundingClientRect(); const n = new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(n, cam); ray.ray.intersectPlane(plane, pointP); pointL = pointP.x > root.position.x; pointUntil = time + ms / 1000; if (act === 'walk' || act === 'jump') posX = root.position.x; if (act) { act = null; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } } idleNext = time + 4; lookT.set(pointL ? .8 : -.8, cl((cy - r.top - r.height * .3) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, ms); },
     // hop to a pixel x inside the canvas; resolves on landing
     hopTo(px, h = .5) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); jumpH = h; act = 'jump'; actT = 0; onDone = res; }); },
-    walkTo(px) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); walkDur = .8 + Math.abs(toX - fromX) / wSpd; act = 'walk'; actT = 0; onDone = res; }); },
-    hang(h = .5) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; hangH = h; act = 'hang'; actT = 0; onDone = res; }); },
+    walkTo(px, flow = 0) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); wPre = flow & 1 ? 0 : .4; wPost = flow & 2 ? 0 : .4; walkDur = wPre + wPost + Math.abs(toX - fromX) / wSpd; act = 'walk'; actT = 0; onDone = res; }); },
+    // one-hand vault over a grab point (canvas px gx, gy), landing at px
+    hang(px, gx, gy) { return new Promise(res => { if (act === 'walk' || act === 'jump' || act === 'hang') posX = root.position.x; fromX = posX; toX = px2x(px); const n = new THREE.Vector2(gx / W() * 2 - 1, -(gy / H()) * 2 + 1); ray.setFromCamera(n, cam); ray.ray.intersectPlane(gPlane, gP); model.updateMatrixWorld(true); bone.rArm.updateWorldMatrix(true, false); const shY = V().setFromMatrixPosition(bone.rArm.matrixWorld).y - pivot.position.y; const dr = Math.sign(toX - fromX) || -1, xr = V().setFromMatrixPosition(bone.rArm.matrixWorld).x, xl = V().setFromMatrixPosition(bone.lArm.matrixWorld).x; hangR = (xr - xl) * dr > 0; const A = hangR ? bone.rArm : bone.lArm, Hd = hangR ? bone.rHand : bone.lHand; Hd.updateWorldMatrix(true, false); const L = V().setFromMatrixPosition(A.matrixWorld).distanceTo(V().setFromMatrixPosition(Hd.matrixWorld)); gP.z = .1; hangH = Math.max(.08, Math.min(.5, gP.y + L * .9 - shY)); act = 'hang'; actT = 0; onDone = res; }); },
     busy() { return !!act; },
     sit(on = true) { sitting = on; if (act === 'walk') { posX = root.position.x; act = null; } },
     jumpTo(px) { posX = toX = px2x(px); root.position.x = posX; },

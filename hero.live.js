@@ -16,7 +16,7 @@ function heroHop(){var src=C3D+'croppy.glb';
   s.appendChild(h);
   c3lib().then(function(L){return L.mount(h,{src:src,action:'nod',idle:false,pass:true,walkSpeed:1.6,cupScale:2.1,camZ:H/(fs*2.9*.2493),camY:-1+.3*H/(fs*2.9)}).then(function(c){
    c.jumpTo(xs[0]);h.style.opacity=1;
-   var endX=W/2-tot/2+fs*.35,pt=parseFloat(cs.paddingTop)||0,iconTop=SR.height-pb-lh-pt,up=fs*1.45,lift=Math.max(.25,(feet-iconTop)/up-1.8),step=function(){c.walkTo(W/2).then(function(){return c.hang(lift);}).then(function(){return c.walkTo(endX);}).then(function(){c.sit(true);return new Promise(function(r){setTimeout(r,700);});}).then(function(){return c.act('coffee');}).then(function(){return c.act('wave');});};
+   var endX=W/2-tot/2+fs*.35,pt=parseFloat(cs.paddingTop)||0,iconTop=SR.height-pb-lh-pt,up=fs*1.45,gy=iconTop+38-(feet-H*.65),d=fs*2.2,step=function(){c.walkTo(W/2+d,2).then(function(){return c.hang(W/2-d,W/2+17,gy);}).then(function(){return c.walkTo(endX,1);}).then(function(){c.sit(true);return new Promise(function(r){setTimeout(r,700);});}).then(function(){return c.act('coffee');}).then(function(){return c.act('wave');});};
    setTimeout(step,900);
   });}).catch(function(){h.remove();});
  };
