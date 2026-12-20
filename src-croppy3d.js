@@ -5,6 +5,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import ICON from '../icon.min.svg';
 import WORD from '../word.min.svg';
+import { makeBrew, between } from './brew.js';
 
 const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -72,7 +73,7 @@ function makeCup() {
 
 // Actions: dur in seconds; f(t) returns layer weights/params
 const ACTIONS = {
-  jump: { dur: .8 }, hang: { dur: 1.3 }, wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
+  jump: { dur: .8 }, hang: { dur: 1.3 }, brew: { dur: 11 }, wave: { dur: 2.6 }, coffee: { dur: 6.2 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
 };
 
 export async function mount(el, opt = {}) {
@@ -118,6 +119,7 @@ export async function mount(el, opt = {}) {
   sh.rotation.x = -Math.PI / 2; sh.position.y = -1.0; scene.add(sh);
 
   const cup = makeCup(); cup.visible = false; scene.add(cup);
+  let brewP = null, brewX = 0; const SK = 1.9, SS = 2.3;
 
   // animation clips
   const mixer = new THREE.AnimationMixer(model);
@@ -170,6 +172,7 @@ export async function mount(el, opt = {}) {
     }
     else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
     if (a === 'walk') { const T = t * walkDur, u = cl((T - wPre) / (walkDur - wPre - wPost)), sm = (wPre && wPost) ? u * u * (3 - 2 * u) * .25 + u * .75 : u; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((wPost === 0 || T < walkDur - wPost - .05 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
+    else if (a === 'brew') { root.position.x = posX; face += ((t < .87 ? -.5 : 0) - face) * Math.min(1, dt * 4); }
     else if (a === 'hang') { const dir = Math.sign(toX - fromX); face += (dir * (t > .15 && t < .75 ? .6 : 1.2) - face) * Math.min(1, dt * 9); }
     else if (a === 'jump') { const u = cl((t - .2) / .6); root.position.x = fromX + (toX - fromX) * (u * u * (3 - 2 * u)); const dir = Math.sign(toX - fromX); face += ((t < .85 ? dir * .55 : 0) - face) * Math.min(1, dt * 9); }
     else { root.position.x = posX; face += (0 - face) * Math.min(1, dt * 7); }
@@ -188,7 +191,7 @@ export async function mount(el, opt = {}) {
       turnWorld(bone.rArm, FWD, (-.06 + Math.sin(time * 2.2 + .5) * .05) * iw); turnWorld(bone.lArm, FWD, (.06 - Math.sin(time * 2.2 + .5) * .05) * iw); }
     if (!act && !hasPtr) lookT.set(Math.sin(time * .5) * .45, Math.sin(time * .37) * .15);
     look.lerp(lookT, Math.min(1, dt * 5));
-    const lookW = a === 'spin' || a === 'coffee' ? .2 : 1;
+    const lookW = a === 'spin' || a === 'coffee' || a === 'brew' ? .2 : 1;
     turnWorld(bone.neck, UP, look.x * .35 * lookW); turnWorld(bone.head, UP, look.x * .3 * lookW);
     turnWorld(bone.head, RIGHT, look.y * .25 * lookW);
 
@@ -222,9 +225,11 @@ export async function mount(el, opt = {}) {
     if (a === 'dance') { const e = env(t, .12, .12) * .8, s = Math.sin(t * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.6, .55 + .35 * s, .3), e); aim(bone.lArm, bone.lFore, V(.6, .55 - .35 * s, .3), e); }
 
     // coffee: bring cup in (left hand), sip twice, happy wiggle, put away
-    cup.visible = a === 'coffee';
+    cup.visible = a === 'coffee' || (a === 'brew' && t > .5);
+    if (brewP) brewP.visible = a === 'brew';
+    if (a === 'brew') brewStep(t);
     if (a === 'coffee') {
-      const e = env(t, .1, .1);
+      const e = lastAct === 'brew' && t < .5 ? Math.min(1, env(t, .1, .1) + 1 - cl(t / .1)) : env(t, .1, .1);
       const sip = Math.max(bell((t - .28) / .2), bell((t - .56) / .2)); // two sips
       aim(bone.lArm, bone.lFore, V(.25 - sip * .1, -.15 + sip * .4, .95), e);
       bone.lFore.updateWorldMatrix(true, false);
@@ -238,7 +243,7 @@ export async function mount(el, opt = {}) {
       const mp = V().setFromMatrixPosition(m2.matrixWorld);
       const g = hp.clone().lerp(mp, .55); // palm/finger grip point
       const fy = yaw + face, tilt = sip * .75;
-      const cs = (opt.cupScale || 1.5) * k * (0.3 + .7 * ease(cl(t / .08))) * (1 - ease(cl((t - .92) / .08)) * .7);
+      const cs = (opt.cupScale || 1.5) * k * (lastAct === 'brew' ? 1 : 0.3 + .7 * ease(cl(t / .08))) * (1 - ease(cl((t - .92) / .08)) * .7);
       const n = V(-.55, 0, .83).applyAxisAngle(UP, fy).normalize(); // from palm into the cup (inward + forward)
       cup.quaternion.setFromEuler(new THREE.Euler(-tilt * .7, fy * .3 - .35 * (1 - sip), tilt * .4));
       const axisUp = UP.clone().applyQuaternion(cup.quaternion);
@@ -248,6 +253,61 @@ export async function mount(el, opt = {}) {
     }
   }
 
+  const gripM = [B('LeftHandMiddle2'), B('RightHandMiddle2')];
+  function grip(side) { const h = side ? bone.rHand : bone.lHand, m = gripM[side ? 1 : 0]; h.updateWorldMatrix(true, false); m.updateWorldMatrix(true, false); return V().setFromMatrixPosition(h.matrixWorld).lerp(V().setFromMatrixPosition(m.matrixWorld), .55); }
+  function reach(A, F, Hd, target, w) { A.updateWorldMatrix(true, false); aim(A, F, target.clone().sub(V().setFromMatrixPosition(A.matrixWorld)), w); F.updateWorldMatrix(true, false); aim(F, Hd, target.clone().sub(V().setFromMatrixPosition(F.matrixWorld)), w); }
+  function brewStep(t) {
+    if (!brewP) { brewP = makeBrew(); scene.add(brewP); }
+    const U = brewP.userData, Kt = U.kettle, Sv = U.server, Dr = U.dripper, base = V(brewX, -1, .25);
+    const pop = ease(cl(t / .05)), out = 1 - ease(cl((t - .93) / .07));
+    // server + dripper on the floor (until picked up)
+    const pick = ease(cl((t - .56) / .07)), back = ease(cl((t - .8) / .06));
+    Dr.scale.setScalar(1 - ease(cl((t - .5) / .05))); Dr.position.y = .205 + ease(cl((t - .5) / .05)) * .1;
+    const level = cl((t - .17) / .33) * .8 - cl((t - .66) / .1) * .65;
+    U.server.userData.level.scale.y = Math.max(.001, level * .16); U.server.userData.level.position.y = level * .08;
+    U.bed.material.color.setHex(t > .14 ? 0x3a2416 : 0x6b4a32);
+    // cup: appears on the floor next to the server, filled there, then carried to the left hand
+    const cs = (opt.cupScale || 1.5) * k * ease(cl((t - .5) / .05)), fy = yaw + face;
+    let cupTop = null;
+    if (t > .5) {
+      const fl = V(brewX + .5, -1 + .1 * cs, .3), lift = ease(cl((t - .86) / .06)), toL = ease(cl((t - .92) / .07));
+      const gR = grip(true), carry = gR.clone().add(V(.02, -.03, .08));
+      const lw = toL; if (lw > 0) { aim(bone.lArm, bone.lFore, V(.25, -.15, .95), lw); bone.lFore.updateWorldMatrix(true, false); aim(bone.lFore, bone.lHand, V(-.65, .3, .65), lw); }
+      const gL = grip(false), n = V(-.55, 0, .83).applyAxisAngle(UP, fy).normalize(), inL = gL.clone().addScaledVector(n, .075 * cs * .62).addScaledVector(UP, .012 * cs);
+      cup.position.copy(fl).lerp(carry, lift).lerp(inL, toL);
+      cup.quaternion.identity().slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, fy * .3 - .35, 0)), Math.max(lift * .5, toL));
+      cup.scale.setScalar(cs); cup.userData.steam.forEach(s => s.material.opacity = 0); cup.updateMatrixWorld(true); cupTop = cup.localToWorld(V(0, .14, 0));
+      if (lift > 0) reach(bone.rArm, bone.rFore, bone.rHand, cup.position.clone().add(V(-.06, 0, -.02)), lift * (1 - toL) * .95);
+    }
+    // kettle: right hand, pours over the dripper
+    const kw = ease(cl((t - .03) / .06)) * (1 - ease(cl((t - .45) / .06))), pour = ease(cl((t - .11) / .04)) * (1 - ease(cl((t - .43) / .03)));
+    Kt.visible = t < .53; Kt.scale.setScalar(SK * pop * (1 - ease(cl((t - .47) / .05))));
+    const dTop = base.clone().add(V(0, (.205 + .1) * SS, 0)), qy = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
+    const qPour = qy.clone().multiply(new THREE.Quaternion().setFromAxisAngle(FWD, -.55 * pour - .1));
+    const gR = grip(true);
+    const hold = gR.clone().sub(Kt.userData.grip.clone().multiplyScalar(SK).applyQuaternion(qy));
+    const tipT = dTop.clone().add(V(Math.sin(time * 3) * .03, .3, 0));
+    const pourPos = tipT.clone().sub(Kt.userData.tip.clone().multiplyScalar(SK).applyQuaternion(qPour));
+    Kt.position.copy(hold).lerp(pourPos, kw); Kt.quaternion.copy(qy).slerp(qPour, kw);
+    if (kw > 0) { const hW = Kt.position.clone().add(Kt.userData.grip.clone().multiplyScalar(SK).applyQuaternion(Kt.quaternion)); reach(bone.rArm, bone.rFore, bone.rHand, hW, kw * .95); }
+    // server: picked up with right hand, pours into the cup
+    const sw = pick * (1 - back);
+    const qS = new THREE.Quaternion().setFromAxisAngle(FWD, -.9 * ease(cl((t - .63) / .05)) * (1 - ease(cl((t - .76) / .04))));
+    let sPos = base.clone();
+    if (cupTop && sw > 0) { const spT = cupTop.clone().add(V(-.04, .16, 0)); const pp = spT.sub(Sv.userData.spout.clone().multiplyScalar(SS).applyQuaternion(qS)); sPos.lerp(pp, sw); }
+    Sv.position.copy(sPos); Sv.quaternion.identity().slerp(qS, sw); Sv.scale.setScalar(SS * pop * (1 - ease(cl((t - .88) / .06))));
+    if (sw > 0) { const hW = Sv.position.clone().add(Sv.userData.grip.clone().multiplyScalar(SS).applyQuaternion(Sv.quaternion)); reach(bone.rArm, bone.rFore, bone.rHand, hW, sw * .95); }
+    brewP.updateMatrixWorld(true);
+    // streams
+    const St = U.stream, Dp = U.drip; St.visible = false; Dp.visible = false;
+    if (pour > .3) { St.visible = true; St.material = U.waterM; between(St, Kt.localToWorld(Kt.userData.tip.clone()), Dr.localToWorld(V(0, .07, 0))); }
+    const cp = ease(cl((t - .66) / .03)) * (1 - ease(cl((t - .75) / .03)));
+    if (cp > .3 && cupTop) { St.visible = true; St.material = U.streamC; between(St, Sv.localToWorld(Sv.userData.spout.clone()), cupTop.clone().add(V(0, -.02, 0)), 1.2); }
+    // eyes on the tools: kettle/V60 first, then the pour into the cup
+    const lk = ease(cl((t - .02) / .06)) * (1 - ease(cl((t - .9) / .08))), lc = ease(cl((t - .5) / .08));
+    turnWorld(bone.neck, UP, (-.55 + .1 * lc) * lk); turnWorld(bone.head, RIGHT, (.32 + .1 * lc) * lk);
+    if (t > .16 && t < .52) { Dp.visible = true; const u = (time * 2.2) % 1, y0 = base.y + .2 * SS, y1 = base.y + (.02 + level * .16) * SS; Dp.position.set(base.x, y0 + (y1 - y0) * u * u, base.z); Dp.scale.setScalar(SS); }
+  }
   function render() { renderer.render(scene, cam); }
   function frame() {
     raf = 0; if (!visible) return;
@@ -266,6 +326,7 @@ export async function mount(el, opt = {}) {
   function play(a) {
     if (!ACTIONS[a]) return;
     if (act === 'walk') posX = root.position.x;
+    if (a === 'brew') { const R = range(); brewX = posX - 1.3; }
     if (a === 'walk') { const R = range(); if (R < .5) a = 'hop'; else { fromX = posX; let tt, i = 0; do { tt = (Math.random() * 2 - 1) * R; } while (Math.abs(tt - posX) < Math.max(.5, R * .6) && ++i < 30); toX = tt; wPre = wPost = .4; walkDur = .8 + Math.abs(toX - fromX) / wSpd; } }
     act = a; actT = 0;
   }
