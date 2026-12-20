@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 const lathe = (pts, mat, seg = 36) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
 
+// official logo inked in solid navy so it reads on the sky-blue print
+export function navyInk(im, w, h) { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#1d3f73'; x.fillRect(0, 0, c.width, c.height); return c; }
 export function makeBrew(ICON, WORD) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x2d3338, roughness: .35, metalness: .6 });
   const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: .6 });
@@ -41,16 +43,18 @@ export function makeBrew(ICON, WORD) {
   // Crop Lap coffee bag (sky blue, wordmark + icon on the front); origin = bottom center, mouth on top
   const bag = new THREE.Group();
   const bc = document.createElement('canvas'); bc.width = 256; bc.height = 384; const bx = bc.getContext('2d');
-  bx.fillStyle = '#7cbad0'; bx.fillRect(0, 0, 256, 384); bx.fillStyle = 'rgba(255,255,255,.35)'; bx.fillRect(0, 40, 256, 4);
+  bx.fillStyle = '#5a92cc'; bx.fillRect(0, 0, 256, 384);
   const btex = new THREE.CanvasTexture(bc); btex.colorSpace = THREE.SRGBColorSpace; btex.anisotropy = 4;
-  const drawB = (svg, x, y, w, h) => { const im = new Image(); im.onload = () => { bx.drawImage(im, x, y, w, h); btex.needsUpdate = true; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
-  if (WORD) drawB(WORD, 38, 150, 180, 52); if (ICON) drawB(ICON, 78, 250, 100, 90);
-  const bagM = new THREE.MeshStandardMaterial({ color: 0x7cbad0, roughness: .55 }), front = new THREE.MeshStandardMaterial({ map: btex, roughness: .55 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(.17, .26, .07), [bagM, bagM, bagM, bagM, front, bagM]); body.position.y = .13; bag.add(body);
+  const drawB = (svg, x, y, w, h) => { const im = new Image(); im.onload = () => { bx.drawImage(navyInk(im, w, h), x, y, w, h); btex.needsUpdate = true; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
+  if (ICON) drawB(ICON, 73, 120, 110, 99); if (WORD) drawB(WORD, 43, 232, 170, 49);
+  const bagM = new THREE.MeshStandardMaterial({ color: 0x5a92cc, roughness: .6 }), front = new THREE.MeshStandardMaterial({ map: btex, color: 0xc4d0dc, roughness: .6 });
+  // stand-up pouch: deep gusseted bottom, tapering to a flat sealed top
+  const bagG = new THREE.BoxGeometry(.17, .26, .12, 1, 8, 1); { const p = bagG.attributes.position; for (let i = 0; i < p.count; i++) { const u = (p.getY(i) + .13) / .26; p.setZ(i, p.getZ(i) * (1 - .78 * u * u)); p.setX(i, p.getX(i) * (1 + .04 * (1 - u))); } bagG.computeVertexNormals(); }
+  const body = new THREE.Mesh(bagG, [bagM, bagM, bagM, bagM, front, bagM]); body.position.y = .13; bag.add(body);
   const seal = new THREE.Mesh(new THREE.BoxGeometry(.172, .02, .02), bagM); seal.position.y = .265; bag.add(seal);
   bag.userData.mouth = new THREE.Vector3(0, .27, 0); bag.userData.grip = new THREE.Vector3(.02, .07, .0);
   // tear-off top strip (opens) and the beans
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(.172, .03, .072), bagM); strip.position.y = .285; bag.add(strip); bag.userData.strip = strip;
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(.172, .03, .028), bagM); strip.position.y = .285; bag.add(strip); bag.userData.strip = strip;
   const beanM = new THREE.MeshStandardMaterial({ color: 0x4a2a17, roughness: .5 });
   const beanG = new THREE.SphereGeometry(.012, 8, 6); beanG.scale(1, .72, .62);
   const beans = new THREE.InstancedMesh(beanG, beanM, 18); beans.count = 18;
