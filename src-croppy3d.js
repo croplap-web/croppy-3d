@@ -160,7 +160,7 @@ export async function mount(el, opt = {}) {
     if (act) {
       actT += dt / (act === 'walk' ? walkDur : ACTIONS[act].dur); t = actT;
       if (actT >= 1) { if (act === 'walk' || act === 'jump' || act === 'hang') posX = toX; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } lastAct = act; act = null; a = null; idleNext = time + 2.5 + Math.random() * 3; }
-    } else if (!opt.manual && time > idleNext) { if (opt.idle === false) { idleNext = time + 8 + Math.random() * 6; play(['nod', 'look', 'wave', 'coffee'][Math.floor(Math.random() * 4)]); } else pickIdle(); }
+    } else if (!opt.manual && time > idleNext && lastAct !== 'pack') { if (opt.idle === false) { idleNext = time + 8 + Math.random() * 6; play(['nod', 'look', 'wave', 'coffee'][Math.floor(Math.random() * 4)]); } else pickIdle(); }
 
     // chill = bring a chair from the left, sit and sip slowly
     let cupE = -1, cupSip = 0, chSit = -1, chWalk = 0, chX = 0, chFace = 0, chGrab = 0, chRel = 0;
