@@ -7,8 +7,9 @@ export function navyInk(im, w, h, col = '#1d3f73') { const c = document.createEl
 export function makeBrew(ICON, WORD) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x2d3338, roughness: .35, metalness: .6 });
   const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: .6 });
-  const ceramic = new THREE.MeshStandardMaterial({ color: 0x9fd3ee, roughness: .35, side: THREE.DoubleSide });
-  const glass = new THREE.MeshStandardMaterial({ color: 0xdff1fa, roughness: .08, transparent: true, opacity: .38, depthWrite: false, side: THREE.DoubleSide });
+  const ceramic = new THREE.MeshStandardMaterial({ color: 0x1d3f73, roughness: .3, side: THREE.DoubleSide });
+  const rimM = new THREE.MeshStandardMaterial({ color: 0x274c59, roughness: .35 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0xf4fbfe, roughness: .12, transparent: true, opacity: .5, depthWrite: false, side: THREE.DoubleSide });
   const coffeeM = new THREE.MeshStandardMaterial({ color: 0x3b1f12, roughness: .3 });
   const groundsM = new THREE.MeshStandardMaterial({ color: 0x4a2c1a, roughness: .9 });
   const paper = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: .9, side: THREE.DoubleSide });
@@ -29,9 +30,9 @@ export function makeBrew(ICON, WORD) {
   const server = new THREE.Group();
   server.add(lathe([[0, 0], [.07, 0], [.085, .04], [.08, .1], [.06, .15], [.058, .19], [.062, .2]], glass));
   const lev = new THREE.Mesh(new THREE.CylinderGeometry(.078, .07, 1, 28), coffeeM); lev.position.y = 0; server.add(lev); server.userData.level = lev;
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(.062, .004, 6, 28), glass); lip.rotation.x = Math.PI / 2; lip.position.y = .2; server.add(lip);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(.062, .006, 6, 28), rimM); lip.rotation.x = Math.PI / 2; lip.position.y = .2; server.add(lip);
   server.userData.spout = new THREE.Vector3(.066, .2, 0); server.userData.grip = new THREE.Vector3(-.085, .1, 0);
-  const sh = new THREE.Mesh(new THREE.TorusGeometry(.04, .009, 8, 16, Math.PI), glass); sh.position.set(-.085, .1, 0); sh.rotation.z = Math.PI / 2; server.add(sh);
+  const sh = new THREE.Mesh(new THREE.TorusGeometry(.04, .011, 8, 16, Math.PI), rimM); sh.position.set(-.085, .1, 0); sh.rotation.z = Math.PI / 2; server.add(sh);
 
   const dripper = new THREE.Group();
   dripper.add(lathe([[.02, 0], [.024, 0], [.1, .11], [.104, .115], [.098, .115], [.02, .006]], ceramic));
