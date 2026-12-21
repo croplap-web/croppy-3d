@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import ICON from '../icon.min.svg';
 import WORD from '../word.min.svg';
 import { makeChair, makeBrew, between, navyInk } from './brew.js';
+import { makeBag, makeBear, makeEnv, makeBox, setFlaps, makeStand } from './pack.js';
 
 const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -74,7 +75,7 @@ function makeCup() {
 
 // Actions: dur in seconds; f(t) returns layer weights/params
 const ACTIONS = {
-  jump: { dur: .8 }, hang: { dur: 1.3 }, brew: { dur: 17 }, chill: { dur: 13 }, wave: { dur: 2.6 }, coffee: { dur: 7 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
+  jump: { dur: .8 }, pack: { dur: 8 }, hang: { dur: 1.3 }, brew: { dur: 17 }, chill: { dur: 13 }, wave: { dur: 2.6 }, coffee: { dur: 7 }, hop: { dur: 1.1 }, spin: { dur: 1.5 }, dance: { dur: 2.8 }, nod: { dur: 1.2 }, look: { dur: 2.6 }, walk: { dur: 3.4 },
 };
 
 export async function mount(el, opt = {}) {
@@ -116,10 +117,26 @@ export async function mount(el, opt = {}) {
   const pivot = new THREE.Group(); pivot.add(model); // feet pivot
   const root = new THREE.Group(); root.add(pivot); scene.add(root);
 
+  // official Crop Lap logo printed clearly on the apron: a patch conformed to the apron surface (raycast in bind pose), riding the spine bone
+  if (opt.apron !== false) { model.updateMatrixWorld(true);
+    const aw = opt.apronW || .46, ah = aw * .9, ay = opt.apronY ?? -.18, nx = 16, ny = 14, pg = new THREE.PlaneGeometry(aw, ah, nx, ny), pp = pg.attributes.position;
+    // surface depth of the apron under each patch vertex (precomputed by raycasting the bind pose; 17x15 grid)
+    const AZ = [365,380,394,405,416,426,433,438,440,438,433,425,414,401,388,374,359,367,381,395,408,418,428,435,440,442,440,436,427,416,403,389,374,359,369,384,398,410,420,430,437,442,444,442,438,430,418,405,391,376,361,372,388,401,414,424,433,440,444,446,444,440,432,422,408,394,380,365,375,392,405,417,426,435,442,446,447,446,442,435,425,413,398,384,369,379,395,408,420,429,438,444,448,449,449,445,438,428,416,403,388,373,381,397,411,422,432,440,446,450,452,451,447,441,431,420,406,392,375,381,397,412,424,434,442,448,452,454,453,449,442,434,422,409,393,377,379,397,412,425,435,444,450,454,456,454,450,444,435,424,410,394,377,377,395,411,426,436,445,451,455,457,456,451,445,437,426,411,395,376,374,394,411,426,437,446,452,456,459,456,452,447,438,426,412,394,374,382,403,420,434,446,455,462,467,469,468,463,455,445,434,420,402,382,379,399,417,429,442,452,457,463,463,460,457,451,444,430,415,399,379,370,391,408,422,434,443,450,454,455,454,450,442,434,422,409,390,370,371,391,408,422,433,441,449,452,454,453,448,441,433,422,409,392,370];
+    for (let i = 0; i < pp.count; i++) pp.setXYZ(i, pp.getX(i), pp.getY(i) + ay, AZ[i] / 1000);
+    pg.computeVertexNormals();
+    const c = document.createElement('canvas'); c.width = 512; c.height = 460; const cx = c.getContext('2d');
+    const g2 = cx.createRadialGradient(256, 230, 200, 256, 230, 256); g2.addColorStop(0, 'rgba(244,236,222,1)'); g2.addColorStop(1, 'rgba(244,236,222,0)'); cx.fillStyle = g2; cx.fillRect(0, 0, 512, 460);
+    const at = new THREE.CanvasTexture(c); at.colorSpace = THREE.SRGBColorSpace; at.anisotropy = 4;
+    const dr = (svg, x, y, w, h, b) => { const im = new Image(); im.onload = () => { const ink = navyInk(im, w, h, '#0e2550'); for (let a = 0; a < 6.28; a += .785) cx.drawImage(ink, x + Math.cos(a) * b, y + Math.sin(a) * b, w, h); cx.drawImage(ink, x, y, w, h); at.needsUpdate = true; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
+    dr(ICON, 161, 30, 190, 171, 2.5); dr(WORD, 46, 228, 420, 121, 2.5);
+    const am = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ map: at, transparent: true, depthWrite: false, roughness: .85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    scene.add(am); (bone.spine || bone.hips).attach(am); }
+
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false }));
   sh.rotation.x = -Math.PI / 2; sh.position.y = -1.0; scene.add(sh);
 
   const cup = makeCup(); cup.visible = false; scene.add(cup);
+  let packP = null, packObjs = [], packX = 0, packFace = 0, packY = 0; const P0 = 1, PI_ = 2.1;
   let brewP = null, brewX = 0, chairP = null, chX0 = 0, chS = 0, seatH = .5; const SK = 1.9, SS = 2.3;
 
   // animation clips
@@ -162,6 +179,10 @@ export async function mount(el, opt = {}) {
       cupE = ease(cl((T - 5.4) / .6)) * (1 - ease(cl((T - 10.8) / .6)));
       cupSip = Math.max(bell((T - 6.4) / 1.6), bell((T - 8.7) / 1.6));
     } else if (chairP) { chairP.visible = false; aWalk.timeScale = Math.abs(aWalk.timeScale); }
+    packFace = 0; packY = 0;
+    if (a === 'pack') { const T = t * ACTIONS.pack.dur, n = packObjs.length, k0 = Math.floor((T - P0) / PI_);
+      if (T > P0 && k0 < n) { const u = (T - P0) / PI_ - k0; packFace = u < .2 ? -.55 * ease(u / .2) : u < .32 ? -.55 : u < .62 ? -.55 + 1.2 * ease((u - .32) / .3) : u < .78 ? .65 : .65 * (1 - ease((u - .78) / .22)); }
+      const te = T - (P0 + n * PI_ + 1.15); if (te > 0 && te < .6) packY = Math.sin(te / .6 * Math.PI) * .12; }
     // walk clip weight
     const wantWalk = (a === 'walk' && t * walkDur > wPre * .75 && t * walkDur < walkDur - wPost * .9) || chWalk ? 1 : 0;
     walkW += (wantWalk - walkW) * Math.min(1, dt * 6);
@@ -194,6 +215,7 @@ export async function mount(el, opt = {}) {
     }
     else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
     if (a === 'walk') { const T = t * walkDur, u = cl((T - wPre) / (walkDur - wPre - wPost)), sm = (wPre && wPost) ? u * u * (3 - 2 * u) * .25 + u * .75 : u; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((wPost === 0 || T < walkDur - wPost - .05 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
+    else if (a === 'pack') { root.position.x = posX; face += (packFace - face) * Math.min(1, dt * 9); }
     else if (a === 'chill') { root.position.x = chX; face += (chFace - face) * Math.min(1, dt * 8); }
     else if (a === 'brew') { root.position.x = posX; face += ((t < .87 ? -.5 : 0) - face) * Math.min(1, dt * 4); }
     else if (a === 'hang') { const dir = Math.sign(toX - fromX); face += (dir * (t > .15 && t < .75 ? .6 : 1.2) - face) * Math.min(1, dt * 9); }
@@ -203,7 +225,7 @@ export async function mount(el, opt = {}) {
     if (!dragging) { yawV *= .92; yaw += yawV; yaw *= .965; }
     pivot.scale.set(1 - sq * .6, 1 + sq, 1 - sq * .6);
     sitW += ((chSit >= 0 ? chSit : sitting ? 1 : 0) - sitW) * Math.min(1, dt * 4);
-    pivot.position.y = y - .4 * sitW;
+    pivot.position.y = y + packY - .4 * sitW;
     pivot.rotation.set(rx, yaw + face + ry, rz);
     sh.scale.setScalar(1 - y * .9); sh.material.opacity = (1 - y * 1.2) * (1 - sitW);
     model.updateMatrixWorld(true);
@@ -214,7 +236,7 @@ export async function mount(el, opt = {}) {
       turnWorld(bone.rArm, FWD, (-.06 + Math.sin(time * 2.2 + .5) * .05) * iw); turnWorld(bone.lArm, FWD, (.06 - Math.sin(time * 2.2 + .5) * .05) * iw); }
     if (!act && !hasPtr) lookT.set(Math.sin(time * .5) * .45, Math.sin(time * .37) * .15);
     look.lerp(lookT, Math.min(1, dt * 5));
-    const lookW = a === 'spin' || a === 'coffee' || a === 'brew' || a === 'chill' ? .2 : 1;
+    const lookW = a === 'spin' || a === 'coffee' || a === 'brew' || a === 'chill' || a === 'pack' ? .2 : 1;
     turnWorld(bone.neck, UP, look.x * .35 * lookW); turnWorld(bone.head, UP, look.x * .3 * lookW);
     turnWorld(bone.head, RIGHT, look.y * .25 * lookW);
 
@@ -261,6 +283,8 @@ export async function mount(el, opt = {}) {
     cup.visible = (a === 'coffee' && ce === 0) || (a === 'chill' && cupE > .02) || (a === 'brew' && t > .5);
     if (brewP) brewP.visible = a === 'brew';
     if (a === 'brew') brewStep(t);
+    if (packP) packP.visible = a === 'pack';
+    if (a === 'pack') packStep(t);
     if (a === 'coffee' || (a === 'chill' && cupE > .02)) { const ch = a === 'chill';
       const e = ch ? cupE : lastAct === 'brew' && t < .5 ? Math.min(1, env(t, .1, .1) + 1 - cl(t / .1)) : env(t, .1, .1);
       const sip = ch ? cupSip : bell((t - .3) / .3); // one sip, then the joy kicks in right away
@@ -376,6 +400,43 @@ export async function mount(el, opt = {}) {
     turnWorld(bone.neck, UP, (-.55 + .1 * lc) * lk); turnWorld(bone.head, RIGHT, (.32 + .1 * lc) * lk);
     if (t > .16 && t < .52) { Dp.visible = true; const u = (time * 2.2) % 1, y0 = base.y + .2 * SS, y1 = base.y + (.02 + level * .16) * SS; Dp.position.set(base.x, y0 + (y1 - y0) * u * u, base.z); Dp.scale.setScalar(SS); }
   }
+  function packSetup(list) {
+    if (packP) { scene.remove(packP); packP = null; }
+    packP = new THREE.Group(); scene.add(packP);
+    const box = makeBox(ICON, WORD), stand = makeStand(); packP.add(box, stand); packP.userData = { box, stand };
+    packObjs = (list && list.length ? list : ['bag']).slice(0, 6).map(n => { const o = n === 'cup' ? makeCup() : n === 'bear' ? makeBear() : n === 'env' ? makeEnv(ICON, WORD) : makeBag(ICON, WORD);
+      if (n === 'cup') { o.userData.grip = V(0, .06, 0); o.userData.base = .1; o.userData.steam.forEach(s => s.visible = false); o.userData.sc = (opt.cupScale || 1.5) * k * .7; } else o.userData.sc = n === 'bag' ? 1.3 : n === 'bear' ? 1.1 : 1.5;
+      packP.add(o); return o; });
+    packX = posX; ACTIONS.pack.dur = P0 + packObjs.length * PI_ + 2.8;
+  }
+  function packStep(tt) {
+    const D = ACTIONS.pack.dur, T = tt * D, n = packObjs.length, { box, stand } = packP.userData;
+    const out = 1 - ease(cl((T - (D - .45)) / .45)), pop = ease(cl(T / .5)) * out;
+    const bx = packX + .9, sx = packX - .8;
+    box.position.set(bx, -1, .12); box.scale.setScalar(pop * .82);
+    stand.position.set(sx, -1, .3); stand.scale.setScalar(ease(cl(T / .5)) * (1 - ease(cl((T - (P0 + n * PI_)) / .35))));
+    const tEnd = P0 + n * PI_; setFlaps(box, cl((T - tEnd - .05) / .9));
+    const sp = cl((T - tEnd - .95) / .25); box.userData.seal.visible = sp > 0; box.userData.seal.scale.setScalar(sp > 0 ? (1 + .25 * Math.sin(sp * Math.PI)) * ease(sp) : 1);
+    const top = V(sx, -1 + .525, .3);
+    let hT = null, wR = 0;
+    packObjs.forEach((o, i) => {
+      const u = (T - P0 - i * PI_) / PI_, sc = o.userData.sc, gp = o.userData.grip.clone().multiplyScalar(sc), base = (o.userData.base || 0) * sc;
+      const slot = V(bx + (n > 1 ? -.24 + .48 * i / (n - 1) : 0), -1 + .02 + base, .12 + (i % 2 ? -.08 : .07));
+      const rel = V(slot.x, -1 + .38 + .2 + base, slot.z), onStand = top.clone().add(V(0, base, 0));
+      const s0 = ease(cl((u + .12) / .12)); o.visible = u > -.12 && T < tEnd + .9; o.scale.setScalar(sc * s0 * (u > 1 ? out : 1)); o.quaternion.identity();
+      if (u < .28) o.position.copy(onStand);
+      else if (u < .72) { const m = ease(cl((u - .3) / .32)); o.position.copy(onStand).lerp(rel, m); o.position.y += Math.sin(m * Math.PI) * .18; }
+      else { const f = cl((u - .72) / .12); o.position.copy(rel).lerp(slot, f * f); }
+      if (u > -.1 && u < 1) { wR = ease(cl((u - .04) / .18)) * (1 - ease(cl((u - .74) / .12)));
+        const a0 = onStand.clone().add(gp), a1 = rel.clone().add(gp), m = ease(cl((u - .3) / .32));
+        hT = a0.clone().lerp(a1, m); hT.y += Math.sin(m * Math.PI) * .18;
+        turnWorld(bone.head, RIGHT, .22 * wR + .15 * bell((u - .72) / .16)); turnWorld(bone.spine2, RIGHT, .1 * wR); }
+    });
+    if (hT && wR > 0) reach(bone.rArm, bone.rFore, bone.rHand, hT, wR * .95);
+    // ta-da: arms open toward the closed box
+    const td = cl((T - tEnd - 1.1) / 1.4), e = ease(cl(td / .2)) * (1 - ease(cl((td - .8) / .2)));
+    if (e > 0) { aim(bone.rArm, bone.rFore, V(-.45, -.6, .65), e); aim(bone.lArm, bone.lFore, V(.5, -.55, .65), e); bone.rFore.updateWorldMatrix(true, false); bone.lFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(-.5, .35, .7), e); aim(bone.lFore, bone.lHand, V(.6, .35, .7), e); turnWorld(bone.neck, UP, .35 * e); turnWorld(bone.head, RIGHT, -.1 * e); }
+  }
   function render() { renderer.render(scene, cam); }
   function frame() {
     raf = 0; if (!visible) return;
@@ -393,6 +454,7 @@ export async function mount(el, opt = {}) {
   }
   function play(a) {
     if (!ACTIONS[a]) return;
+    if (a === 'pack') packSetup(['bag']);
     if (act === 'walk') posX = root.position.x;
     if (a === 'brew') { const R = range(); brewX = posX - 1.3; }
     if (a === 'chill') { chS = posX; chX0 = posX - 1.35; model.updateMatrixWorld(true); bone.hips.updateWorldMatrix(true, false); seatH = Math.max(.25, V().setFromMatrixPosition(bone.hips.matrixWorld).y - pivot.position.y - .4 + 1 - .12); if (chairP) { scene.remove(chairP); chairP = null; } }
@@ -431,6 +493,8 @@ export async function mount(el, opt = {}) {
     sit(on = true) { sitting = on; if (act === 'walk') { posX = root.position.x; act = null; } },
     jumpTo(px) { posX = toX = px2x(px); root.position.x = posX; },
     act(a) { return new Promise(res => { play(a); onDone = res; }); },
+    // pack the cart into a Crop Lap box: items = ['bag','bag','cup','bear','env']
+    pack(items) { return new Promise(res => { if (act === 'walk') posX = root.position.x; packSetup(items); act = 'pack'; actT = 0; onDone = res; }); },
     setCam(px, py, pz, tx, ty, tz) { cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz); },
     // test hook: render action a at normalized time t
     renderAt(a, t, yawDeg = 0) { yaw = yawDeg * Math.PI / 180; yawV = 0; lookT.set(0, 0); look.set(0, 0); hasPtr = true; time = 0; if (a === 'walk') { fromX = -.6; toX = .6; walkDur = 3.2; } act = a || null; actT = a ? t : 0; mixer.setTime(t * 3); walkW = a === 'walk' ? 1 : 0; update(0); render(); },

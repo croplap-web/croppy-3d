@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const lathe = (pts, mat, seg = 36) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
 
 // official logo inked in solid navy so it reads on the sky-blue print
-export function navyInk(im, w, h) { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#1d3f73'; x.fillRect(0, 0, c.width, c.height); return c; }
+export function navyInk(im, w, h, col = '#1d3f73') { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c; }
 export function makeBrew(ICON, WORD) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x2d3338, roughness: .35, metalness: .6 });
   const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: .6 });
