@@ -119,16 +119,18 @@ export async function mount(el, opt = {}) {
 
   // official Crop Lap logo printed clearly on the apron: a patch conformed to the apron surface (raycast in bind pose), riding the spine bone
   if (opt.apron !== false) { model.updateMatrixWorld(true);
-    const aw = opt.apronW || .46, ah = aw * .9, ay = opt.apronY ?? -.18, nx = 16, ny = 14, pg = new THREE.PlaneGeometry(aw, ah, nx, ny), pp = pg.attributes.position;
+    const aw = opt.apronW || .6, ah = aw * .767, ay = opt.apronY ?? -.2, nx = 16, ny = 14, pg = new THREE.PlaneGeometry(aw, ah, nx, ny), pp = pg.attributes.position;
     // surface depth of the apron under each patch vertex (precomputed by raycasting the bind pose; 17x15 grid)
-    const AZ = [365,380,394,405,416,426,433,438,440,438,433,425,414,401,388,374,359,367,381,395,408,418,428,435,440,442,440,436,427,416,403,389,374,359,369,384,398,410,420,430,437,442,444,442,438,430,418,405,391,376,361,372,388,401,414,424,433,440,444,446,444,440,432,422,408,394,380,365,375,392,405,417,426,435,442,446,447,446,442,435,425,413,398,384,369,379,395,408,420,429,438,444,448,449,449,445,438,428,416,403,388,373,381,397,411,422,432,440,446,450,452,451,447,441,431,420,406,392,375,381,397,412,424,434,442,448,452,454,453,449,442,434,422,409,393,377,379,397,412,425,435,444,450,454,456,454,450,444,435,424,410,394,377,377,395,411,426,436,445,451,455,457,456,451,445,437,426,411,395,376,374,394,411,426,437,446,452,456,459,456,452,447,438,426,412,394,374,382,403,420,434,446,455,462,467,469,468,463,455,445,434,420,402,382,379,399,417,429,442,452,457,463,463,460,457,451,444,430,415,399,379,370,391,408,422,434,443,450,454,455,454,450,442,434,422,409,390,370,371,391,408,422,433,441,449,452,454,453,448,441,433,422,409,392,370];
-    for (let i = 0; i < pp.count; i++) pp.setXYZ(i, pp.getX(i), pp.getY(i) + ay, AZ[i] / 1000);
+    const AZ = [329,340,358,377,395,408,421,429,432,429,420,406,390,370,352,331,324,326,341,361,380,397,411,423,431,434,431,423,409,392,373,354,333,322,323,342,364,383,399,414,425,433,436,433,426,412,394,376,356,335,320,319,345,367,388,404,417,428,435,438,436,429,415,398,380,361,338,316,320,348,371,392,408,420,431,438,440,438,432,419,403,384,365,342,318,321,350,375,395,411,423,434,440,443,441,435,423,407,389,369,346,318,320,351,377,396,413,426,436,442,445,443,437,426,411,393,371,347,318,317,348,375,396,414,428,438,445,447,445,438,428,413,394,372,347,316,313,345,372,395,415,429,440,446,449,446,439,429,415,395,372,344,313,308,341,370,395,415,430,441,447,450,447,441,431,415,395,370,341,308,315,349,378,403,424,439,450,458,461,458,450,439,424,403,378,349,315,300,337,369,395,415,428,442,449,451,447,441,431,414,395,369,338,302,294,333,366,392,411,427,438,445,447,445,437,427,411,392,365,333,294,293,332,367,392,411,425,436,443,446,443,435,425,411,392,366,331,292,292,331,366,392,411,425,435,443,445,443,435,425,411,391,366,331,293];
+    if (opt.apronCompute) { const rc = new THREE.Raycaster(), ms = []; model.traverse(o => { if (o.isMesh) ms.push(o); }); const out = [];
+      for (let i = 0; i < pp.count; i++) { rc.set(V(pp.getX(i), pp.getY(i) + ay, 3), V(0, 0, -1)); const h = rc.intersectObjects(ms, false)[0]; out.push(h ? Math.round(h.point.z * 1000 + 4) : 300); } window.__AZOUT = out; }
+    for (let i = 0; i < pp.count; i++) pp.setXYZ(i, pp.getX(i), pp.getY(i) + ay, (AZ[i] || 400) / 1000);
     pg.computeVertexNormals();
-    const c = document.createElement('canvas'); c.width = 512; c.height = 460; const cx = c.getContext('2d');
-    const g2 = cx.createRadialGradient(256, 230, 200, 256, 230, 256); g2.addColorStop(0, 'rgba(244,236,222,1)'); g2.addColorStop(1, 'rgba(244,236,222,0)'); cx.fillStyle = g2; cx.fillRect(0, 0, 512, 460);
+    const c = document.createElement('canvas'); c.width = 600; c.height = 460; const cx = c.getContext('2d');
+    const g2 = cx.createRadialGradient(300, 215, 230, 300, 215, 300); g2.addColorStop(0, 'rgba(246,240,229,1)'); g2.addColorStop(1, 'rgba(246,240,229,0)'); cx.fillStyle = g2; cx.fillRect(0, 0, 600, 460);
     const at = new THREE.CanvasTexture(c); at.colorSpace = THREE.SRGBColorSpace; at.anisotropy = 4;
-    const dr = (svg, x, y, w, h, b) => { const im = new Image(); im.onload = () => { const ink = navyInk(im, w, h, '#0e2550'); for (let a = 0; a < 6.28; a += .785) cx.drawImage(ink, x + Math.cos(a) * b, y + Math.sin(a) * b, w, h); cx.drawImage(ink, x, y, w, h); at.needsUpdate = true; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
-    dr(ICON, 161, 30, 190, 171, 2.5); dr(WORD, 46, 228, 420, 121, 2.5);
+    const dr = (svg, x, y, w, h, b) => { const im = new Image(); im.onload = () => { const ink = navyInk(im, w, h, '#0b1f47'); for (let a = 0; a < 6.28; a += .785) cx.drawImage(ink, x + Math.cos(a) * b, y + Math.sin(a) * b, w, h); cx.drawImage(ink, x, y, w, h); at.needsUpdate = true; }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); };
+    dr(ICON, 180, 4, 240, 216, 4.5); dr(WORD, 24, 232, 552, 159, 4.5);
     const am = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ map: at, transparent: true, depthWrite: false, roughness: .85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     scene.add(am); (bone.spine || bone.hips).attach(am); }
 
@@ -145,7 +147,7 @@ export async function mount(el, opt = {}) {
   const aWalk = mixer.clipAction(clip(opt.walkClip || 'Walking') || clip('Casual_Walk'));
   const rest = []; model.traverse(o => { if (o.isBone) rest.push([o, o.quaternion.clone(), o.position.clone()]); });
   aWalk.play(); aWalk.setEffectiveWeight(0); const wSpd = opt.walkSpeed || .8; aWalk.timeScale = 1.1 * wSpd / .5;
-  let hangR = true, wPre = .4, wPost = .4, hangH = .5, sitting = false, sitW = 0, walkW = 0, walkDur = 3.4, onDone = null, jumpH = .5, pointW = 0, pointUntil = -1, pointL = true;
+  let hangR = true, wPre = .4, wPost = .4, hangH = .5, sitting = false, sitW = 0, walkW = 0, walkDur = 3.4, onDone = null, jumpH = .5, pointW = 0, pointUntil = -1, pointL = true, pointBoth = false;
   const gP = V(), gPlane = new THREE.Plane(V(0, 0, 1), 0), pointP = V(), ray = new THREE.Raycaster(), plane = new THREE.Plane(V(0, 0, 1), -.3);
 
   // state
@@ -241,7 +243,14 @@ export async function mount(el, opt = {}) {
     turnWorld(bone.head, RIGHT, look.y * .25 * lookW);
 
     { const want = time < pointUntil && (!a || a === 'nod' || a === 'look') ? 1 : 0; pointW += (want - pointW) * Math.min(1, dt * 6);
-      if (pointW > .01) { const arm = pointL ? bone.lArm : bone.rArm, fore = pointL ? bone.lFore : bone.rFore, hand = pointL ? bone.lHand : bone.rHand;
+      if (pointW > .01 && pointBoth) { // both hands present the target ("right here!"), with an inviting pulse
+        const pu = Math.sin(time * 6.5) * .5 + .5;
+        for (const [arm, fore, hand, sx] of [[bone.lArm, bone.lFore, bone.lHand, 1], [bone.rArm, bone.rFore, bone.rHand, -1]]) {
+          // hands open outward and forward-down toward the target, framing the apron logo instead of covering it
+          const dn = pointP.y < root.position.y + .3, d = V(sx * .4 + cl((pointP.x - root.position.x) * .2, -.25, .25), dn ? -.6 - .3 * pu : .1 + .2 * pu, .6).normalize();
+          aim(arm, fore, d, pointW); fore.updateWorldMatrix(true, false); aim(fore, hand, d.clone().add(V(0, .25 * pu, 0)).normalize(), pointW); }
+        const lx = cl((pointP.x - root.position.x) * .5, -.4, .4); turnWorld(bone.neck, UP, lx * pointW); turnWorld(bone.head, RIGHT, (pointP.y < root.position.y + .3 ? .3 : -.05) * pointW); }
+      else if (pointW > .01) { const arm = pointL ? bone.lArm : bone.rArm, fore = pointL ? bone.lFore : bone.rFore, hand = pointL ? bone.lHand : bone.rHand;
         arm.updateWorldMatrix(true, false); const sp = V().setFromMatrixPosition(arm.matrixWorld); const d = pointP.clone().sub(sp); d.y = Math.max(d.y, -.15 * d.length()); d.z += .35; d.normalize();
         aim(arm, fore, d, pointW); fore.updateWorldMatrix(true, false); aim(fore, hand, d, pointW);
         turnWorld(bone.neck, UP, (pointL ? .35 : -.35) * pointW); } }
@@ -483,7 +492,7 @@ export async function mount(el, opt = {}) {
   return {
     play,
     // point at a screen position (client coords); holds for `ms`
-    point(cx, cy, ms = 2600) { const r = renderer.domElement.getBoundingClientRect(); const n = new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(n, cam); ray.ray.intersectPlane(plane, pointP); pointL = pointP.x > root.position.x; pointUntil = time + ms / 1000; if (act === 'walk' || act === 'jump') posX = root.position.x; if (act) { act = null; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } } idleNext = time + 4; lookT.set(pointL ? .8 : -.8, cl((cy - r.top - r.height * .3) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, ms); },
+    point(cx, cy, ms = 2600, both = false) { pointBoth = !!both; const r = renderer.domElement.getBoundingClientRect(); const n = new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); ray.setFromCamera(n, cam); ray.ray.intersectPlane(plane, pointP); pointL = pointP.x > root.position.x; pointUntil = time + ms / 1000; if (act === 'walk' || act === 'jump') posX = root.position.x; if (act) { act = null; if (onDone) { const f = onDone; onDone = null; setTimeout(f, 0); } } idleNext = time + 4; lookT.set(pointL ? .8 : -.8, cl((cy - r.top - r.height * .3) / 300, -1, 1)); hasPtr = true; clearTimeout(ptrT); ptrT = setTimeout(() => hasPtr = false, ms); },
     // hop to a pixel x inside the canvas; resolves on landing
     hopTo(px, h = .5) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); jumpH = h; act = 'jump'; actT = 0; onDone = res; }); },
     walkTo(px, flow = 0) { return new Promise(res => { if (act === 'walk' || act === 'jump') posX = root.position.x; fromX = posX; toX = px2x(px); wPre = flow & 1 ? 0 : .4; wPost = flow & 2 ? 0 : .4; walkDur = wPre + wPost + Math.abs(toX - fromX) / wSpd; act = 'walk'; actT = 0; onDone = res; }); },
