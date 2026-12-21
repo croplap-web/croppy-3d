@@ -283,7 +283,7 @@ export async function mount(el, opt = {}) {
     cup.visible = (a === 'coffee' && ce === 0) || (a === 'chill' && cupE > .02) || (a === 'brew' && t > .5);
     if (brewP) brewP.visible = a === 'brew';
     if (a === 'brew') brewStep(t);
-    if (packP) packP.visible = a === 'pack';
+    if (packP) packP.visible = a === 'pack' || (!a && lastAct === 'pack'); // the closed box stays until the next action
     if (a === 'pack') packStep(t);
     if (a === 'coffee' || (a === 'chill' && cupE > .02)) { const ch = a === 'chill';
       const e = ch ? cupE : lastAct === 'brew' && t < .5 ? Math.min(1, env(t, .1, .1) + 1 - cl(t / .1)) : env(t, .1, .1);
@@ -411,7 +411,7 @@ export async function mount(el, opt = {}) {
   }
   function packStep(tt) {
     const D = ACTIONS.pack.dur, T = tt * D, n = packObjs.length, { box, stand } = packP.userData;
-    const out = 1 - ease(cl((T - (D - .45)) / .45)), pop = ease(cl(T / .5)) * out;
+    const out = 1, pop = ease(cl(T / .5));
     const bx = packX + .9, sx = packX - .8;
     box.position.set(bx, -1, .12); box.scale.setScalar(pop * .82);
     stand.position.set(sx, -1, .3); stand.scale.setScalar(ease(cl(T / .5)) * (1 - ease(cl((T - (P0 + n * PI_)) / .35))));
@@ -435,7 +435,7 @@ export async function mount(el, opt = {}) {
     if (hT && wR > 0) reach(bone.rArm, bone.rFore, bone.rHand, hT, wR * .95);
     // ta-da: arms open toward the closed box
     const td = cl((T - tEnd - 1.1) / 1.4), e = ease(cl(td / .2)) * (1 - ease(cl((td - .8) / .2)));
-    if (e > 0) { aim(bone.rArm, bone.rFore, V(-.45, -.6, .65), e); aim(bone.lArm, bone.lFore, V(.5, -.55, .65), e); bone.rFore.updateWorldMatrix(true, false); bone.lFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(-.5, .35, .7), e); aim(bone.lFore, bone.lHand, V(.6, .35, .7), e); turnWorld(bone.neck, UP, .35 * e); turnWorld(bone.head, RIGHT, -.1 * e); }
+    if (e > 0) { const s = Math.sin(td * Math.PI * 6) * .12; aim(bone.rArm, bone.rFore, V(-.5, .78 + s, .3), e); aim(bone.lArm, bone.lFore, V(.5, .78 - s, .3), e); bone.rFore.updateWorldMatrix(true, false); bone.lFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(-.15, 1, .2), e); aim(bone.lFore, bone.lHand, V(.15, 1, .2), e); turnWorld(bone.neck, UP, .35 * e); turnWorld(bone.head, RIGHT, -.1 * e); }
   }
   function render() { renderer.render(scene, cam); }
   function frame() {
