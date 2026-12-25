@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import ICON from '../icon.min.svg';
 import WORD from '../word.min.svg';
 import { makeChair, makeBrew, between, navyInk } from './brew.js';
+import { setupUAL } from './ual.js';
 import { makeBag, makeBear, makeEnv, makeBox, setFlaps, makeStand } from './pack.js';
 
 const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -116,6 +117,10 @@ export async function mount(el, opt = {}) {
   const k = 2 / 1.9; model.scale.setScalar(k); model.position.set(0, -1, 0);
   const pivot = new THREE.Group(); pivot.add(model); // feet pivot
   const root = new THREE.Group(); root.add(pivot); scene.add(root);
+  // dance = motion-captured clip (Quaternius UAL, CC0) retargeted at runtime; everything else stays procedural
+  model.updateMatrixWorld(true);
+  const ualUrl = opt.ual !== undefined ? opt.ual : (typeof opt.src === 'string' && /croppy\.glb$/.test(opt.src) ? opt.src.replace(/croppy\.glb$/, 'dance.glb') : null);
+  let U = null, dn = 0; if (ualUrl) { try { U = await setupUAL(loader, ualUrl, model, B, aim, opt); } catch (e) { U = null; } }
 
   // official Crop Lap logo printed clearly on the apron: a patch conformed to the apron surface (raycast in bind pose), riding the spine bone
   if (opt.apron !== false) { model.updateMatrixWorld(true);
@@ -190,6 +195,7 @@ export async function mount(el, opt = {}) {
     walkW += (wantWalk - walkW) * Math.min(1, dt * 6);
     aWalk.setEffectiveWeight(walkW);
     for (const [o, q, p] of rest) { o.quaternion.copy(q); o.position.copy(p); }
+    dn = U && a === 'dance' ? env(t, .1, .12) : 0; if (dn > 0) U.mix(dt, { Dance_Loop: 1 });
     mixer.update(dt);
 
     // root transforms
@@ -215,7 +221,7 @@ export async function mount(el, opt = {}) {
       else if (t < .72) { const u = (t - .25) / .47, sw = Math.sin(u * Math.PI); root.position.x = a0 + (a1 - a0) * u; y = .04 + sw * hangH; rz = -dir * .55 * sw; }
       else { const u = (t - .72) / .28; root.position.x = a1 + (toX - a1) * u; y = .04 * (1 - u); sq = -bell(u) * .1; }
     }
-    else if (a === 'dance') { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
+    else if (a === 'dance' && !U) { const e = env(t, .12, .12); rz = Math.sin(t * Math.PI * 8) * .12 * e; y = Math.abs(Math.sin(t * Math.PI * 8)) * .06 * e; ry = Math.sin(t * Math.PI * 4) * .4 * e; }
     if (a === 'walk') { const T = t * walkDur, u = cl((T - wPre) / (walkDur - wPre - wPost)), sm = (wPre && wPost) ? u * u * (3 - 2 * u) * .25 + u * .75 : u; root.position.x = fromX + (toX - fromX) * sm; const dir = Math.sign(toX - fromX); face += ((wPost === 0 || T < walkDur - wPost - .05 ? dir * 1.2 : 0) - face) * Math.min(1, dt * 8); }
     else if (a === 'pack') { root.position.x = posX; face += (packFace - face) * Math.min(1, dt * 9); }
     else if (a === 'chill') { root.position.x = chX; face += (chFace - face) * Math.min(1, dt * 8); }
@@ -233,7 +239,8 @@ export async function mount(el, opt = {}) {
     model.updateMatrixWorld(true);
 
     // procedural bone layers (applied on top of the clip pose)
-    { const br = Math.sin(time * 2.2), iw = 1 - walkW;
+    if (dn > 0) { pivot.position.y += U.apply(dn) * k; model.updateMatrixWorld(true); }
+    { const br = Math.sin(time * 2.2), iw = (1 - walkW) * (1 - dn);
       turnWorld(bone.spine, RIGHT, br * .025 * iw); turnWorld(bone.spine2, FWD, Math.sin(time * 1.1) * .03 * iw);
       turnWorld(bone.rArm, FWD, (-.06 + Math.sin(time * 2.2 + .5) * .05) * iw); turnWorld(bone.lArm, FWD, (.06 - Math.sin(time * 2.2 + .5) * .05) * iw); }
     if (!act && !hasPtr) lookT.set(Math.sin(time * .5) * .45, Math.sin(time * .37) * .15);
@@ -280,7 +287,7 @@ export async function mount(el, opt = {}) {
     }
     if (a === 'jump') { const e = bell((t - .15) / .7) * .8; aim(bone.rArm, bone.rFore, V(-.6, .7, .3), e); aim(bone.lArm, bone.lFore, V(.6, .7, .3), e); }
     if (a === 'hop') { const e = bell(t) * .85; aim(bone.rArm, bone.rFore, V(-.55, .75, .3), e); aim(bone.lArm, bone.lFore, V(.55, .75, .3), e); }
-    if (a === 'dance') { const e = env(t, .12, .12) * .8, s = Math.sin(t * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.6, .55 + .35 * s, .3), e); aim(bone.lArm, bone.lFore, V(.6, .55 - .35 * s, .3), e); }
+    if (a === 'dance') { const e = env(t, .12, .12) * (U ? .9 : .8), s = Math.sin(t * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.6, .55 + .35 * s, .3), e); aim(bone.lArm, bone.lFore, V(.6, .55 - .35 * s, .3), e); }
 
     if (a === 'coffee' && joy > 0) { const e = cl(joy / .12), s2 = Math.sin(joy * Math.PI * 8); aim(bone.rArm, bone.rFore, V(-.35, .85 + .15 * s2, .25), e); bone.rFore.updateWorldMatrix(true, false); aim(bone.rFore, bone.rHand, V(-.1, 1, .2), e); turnWorld(bone.head, RIGHT, -.18 * e); turnWorld(bone.spine2, FWD, Math.sin(joy * Math.PI * 8) * .06 * e); }
     if (a === 'chill' && chGrab > 0) { const cp = chairP.position, top = cp.y + seatH + .5;
@@ -505,6 +512,8 @@ export async function mount(el, opt = {}) {
     // pack the cart into a Crop Lap box: items = ['bag','bag','cup','bear','env']
     pack(items) { return new Promise(res => { if (act === 'walk') posX = root.position.x; packSetup(items); act = 'pack'; actT = 0; onDone = res; }); },
     setCam(px, py, pz, tx, ty, tz) { cam.position.set(px, py, pz); cam.lookAt(tx, ty, tz); },
+    // test hook: advance the simulation by dt seconds and draw
+    tick(dt) { update(dt); render(); },
     // test hook: render action a at normalized time t
     renderAt(a, t, yawDeg = 0) { yaw = yawDeg * Math.PI / 180; yawV = 0; lookT.set(0, 0); look.set(0, 0); hasPtr = true; time = 0; if (a === 'walk') { fromX = -.6; toX = .6; walkDur = 3.2; } act = a || null; actT = a ? t : 0; mixer.setTime(t * 3); walkW = a === 'walk' ? 1 : 0; update(0); render(); },
   };
